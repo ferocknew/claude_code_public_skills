@@ -50,6 +50,7 @@ head -2 skill.js                 # 查看首行 banner 版本号
 | `deepseek-search` | Bundled | DeepSeek 官方网页搜索与抓取，Key 存 .env |
 | `excel-alasql` | Bundled | SQL 查询 Excel/CSV，支持中文列名 |
 | `financial` | Bundled | 金融行情 API（金银期、A股、K线、新闻） |
+| `flight-query` | Bundled | 携程航班动态查询（航班号 / 航线 / 城市码表） |
 | `figma-code-connect` | Agent-only | Figma 组件与代码映射 |
 | `figma-create-design-system-rules` | Agent-only | 为 AI 助手生成设计系统规则 |
 | `figma-create-new-file` | Agent-only | 创建空白 Figma 文件 |

@@ -1,0 +1,13 @@
+{
+  "name": "flight-query",
+  "version": "1.0.0",
+  "description": "携程航班动态查询工具，支持按航班号与航线查询实时航班状态",
+  "main": "run.js",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}
