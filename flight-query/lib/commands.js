@@ -1,7 +1,7 @@
 /**
  * 命令实现层：参数校验、上游返回码解释、结果归一与表格渲染
  *
- * 测试通过 deps 注入替身：{ api, resolveCity, listCities, now }，缺省使用真实模块。
+ * 测试通过 deps 注入替身：{ api, fs, merge, resolveCity, listCities, now }，缺省使用真实模块。
  *
  * 上游约定（均为真实请求实测）：
  * - queryType=1（航班号）成功 rt=4；queryType=2（航线）成功 rt=0。
@@ -18,6 +18,8 @@
  */
 
 const defaultApi = require("./api");
+const defaultFlightStats = require("./flightstats");
+const defaultMerge = require("./merge");
 const citiesModule = require("./cities");
 
 const DATE_FORMAT_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,6 +32,8 @@ function resolveDeps(deps) {
   const d = deps || {};
   return {
     api: d.api || defaultApi,
+    fs: d.fs || defaultFlightStats,
+    merge: d.merge || defaultMerge,
     resolveCity: d.resolveCity || citiesModule.resolveCity,
     listCities: d.listCities || citiesModule.listCities,
     now: d.now || (() => new Date()),
@@ -289,6 +293,71 @@ function renderCitiesTable(data) {
   return renderAlignedTable(["城市码", "城市名"], rows);
 }
 
+// ===================== FlightStats 明细块（纯文本、无 ANSI 颜色） =====================
+
+function statsTimeText(side) {
+  if (!side) return "缺失";
+  const sched = showRaw(side.scheduled);
+  const actual = side.actual;
+  if (!actual) return `暂无记录（计划 ${sched}）`;
+  // 只有 kind 为 actual 才标「实际」，其余（含 null）一律标「预计」
+  const label = actual.kind === "actual" ? "实际" : "预计";
+  return `${label} ${showRaw(actual.time)}（计划 ${sched}）`;
+}
+
+function statsDelayText(value) {
+  return value === null || value === undefined ? "缺失" : `${value} 分钟`;
+}
+
+function statsConflictsText(conflicts) {
+  if (!Array.isArray(conflicts) || conflicts.length === 0) return "无";
+  return conflicts
+    .map((c) => `${c.field}（携程: ${showRaw(c.ctrip)} / FlightStats: ${showRaw(c.flightstats)}）`)
+    .join("；");
+}
+
+function renderFlightStatsBlock(data) {
+  const sourceLabel =
+    data.sources && data.sources.flightstats ? data.sources.flightstats : "未查询";
+  const lines = [];
+  for (const flight of data.flights) {
+    const title = flight.flightNo || "航班";
+    const fs = flight.flightstats;
+    if (!fs) {
+      lines.push(`FlightStats 明细（${title}）：${sourceLabel}`);
+      continue;
+    }
+    const status = fs.status || {};
+    const statusZh = status.zh || status.raw || "缺失";
+    const statusRaw = status.raw && status.raw !== statusZh ? `（${status.raw}）` : "";
+    const description = status.description ? `，${status.description}` : "";
+    const dep = fs.departure || {};
+    const arr = fs.arrival || {};
+    const delay = fs.delay || {};
+    lines.push(`FlightStats 明细（${title}）：`);
+    lines.push(`  状态: ${statusZh}${statusRaw}${description}`);
+    lines.push(`  起飞: ${statsTimeText(dep)}`);
+    lines.push(`  降落: ${statsTimeText(arr)}`);
+    lines.push(
+      `  延误: 起飞 ${statsDelayText(delay.departure)} / 到达 ${statsDelayText(delay.arrival)}`
+    );
+    lines.push(`  登机口: 出发 ${showRaw(dep.gate)} / 到达 ${showRaw(arr.gate)}`);
+    lines.push(`  行李转盘: ${showRaw(arr.baggage)}`);
+    lines.push(`  机型: ${showRaw(fs.aircraft)}`);
+    lines.push(`  时长: ${showRaw(fs.duration)}`);
+    lines.push(`  最后更新: ${showRaw(status.lastUpdated)}`);
+    lines.push(`  冲突: ${statsConflictsText(flight.conflicts)}`);
+  }
+  if (lines.length === 0) {
+    lines.push(`FlightStats 明细：${sourceLabel}`);
+  }
+  return lines.join("\n");
+}
+
+function renderFlightTableWithStats(data) {
+  return [renderFlightTable(data.flights), renderFlightStatsBlock(data)].join("\n");
+}
+
 function success(data, opts, type) {
   const o = opts || {};
   const useTable = !!o.table && !o.json;
@@ -300,7 +369,7 @@ function success(data, opts, type) {
   } else if (type === "route") {
     output = renderRouteTable(data);
   } else {
-    output = renderFlightTable(data.flights);
+    output = renderFlightTableWithStats(data);
   }
   return { ok: true, data, output };
 }
@@ -325,7 +394,17 @@ async function cmdFlight(opts, positional, deps) {
   const flightNo = normalizeFlightNo(rawNo);
   if (!flightNo) return fail("参数错误", invalidFlightNoMessage(rawNo));
 
-  const res = await d.api.queryFlight(flightNo, date);
+  const ctripPromise = d.api.queryFlight(flightNo, date);
+  const fsPromise = o["ctrip-only"]
+    ? Promise.resolve(null)
+    : Promise.resolve()
+        .then(() => d.fs.queryFlightStats(flightNo, date))
+        .catch((err) => ({
+          success: false,
+          error: "请求失败",
+          message: err && err.message ? err.message : String(err),
+        }));
+  const [res, fsRes] = await Promise.all([ctripPromise, fsPromise]);
   if (!res || res.success !== true) {
     return fail(
       res && res.error ? res.error : "请求失败",
@@ -337,10 +416,22 @@ async function cmdFlight(opts, positional, deps) {
     return mapFlightError(body.rt, body.rtmsg, date);
   }
   const rawList = Array.isArray(body.flst) ? body.flst : [];
-  const flights = rawList.map(normalizeFlight);
+  let flightstatsSource;
+  if (rawList.length === 0) {
+    if (fsRes === null) flightstatsSource = "未查询";
+    else if (fsRes && fsRes.success === true) flightstatsSource = "ok";
+    else flightstatsSource = fsRes && fsRes.error ? fsRes.error : "请求失败";
+  }
+  const flights = rawList.map((raw, idx) => {
+    const flight = normalizeFlight(raw);
+    const merged = d.merge.mergeFlight(flight, fsRes);
+    if (idx === 0) flightstatsSource = merged.source.flightstats;
+    return merged.flight;
+  });
   const data = {
     query: { type: "flight", flightNo, date },
     count: flights.length,
+    sources: { ctrip: true, flightstats: flightstatsSource },
     flights,
   };
   return success(data, o, "flight");

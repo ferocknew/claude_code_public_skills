@@ -15,6 +15,7 @@
 
 | 需求编号 | 登记日期 | 完成日期 | 需求简述 | 模块/分类 | 状态 | 责任人 | 文档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| REQ-20261224-02 | 2026-12-24 | 2026-12-24 | flight-query 并入 FlightStats 第二数据源（实际起降时间） | Skill / flight-query | `[x]` | main | [详情](requirements/20261224/flight_query_flightstats_merge.md) |
 | REQ-20261224-01 | 2026-12-24 | 2026-12-24 | 新增航班信息查询 skill（航班号 + 航线） | Skill / flight-query | `[x]` | main | [详情](requirements/20261224/flight_query_skill.md) |
 
 ## 历史归档导航（Archive Navigation）
