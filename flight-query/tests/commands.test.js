@@ -43,9 +43,57 @@ function rawFlight(overrides) {
   return Object.assign(base, overrides || {});
 }
 
+function fsSuccessData() {
+  return {
+    status: {
+      raw: "Arrived",
+      description: "On time",
+      cancelled: false,
+      diverted: false,
+      lastUpdated: "2026-12-25 10:30:00",
+    },
+    departure: {
+      iata: "SHA",
+      name: "Shanghai Hongqiao",
+      terminal: "T2",
+      gate: "59",
+      timeZone: "Asia/Shanghai",
+      scheduled: "2026-12-25 08:00:00",
+      scheduledUTC: "2026-12-25T00:00:00.000Z",
+      actual: {
+        time: "2026-12-25 08:05:00",
+        timeUTC: "2026-12-25T00:05:00.000Z",
+        kind: "actual",
+        runway: false,
+      },
+    },
+    arrival: {
+      iata: "PEK",
+      name: "Beijing Capital",
+      terminal: "T2",
+      gate: "12",
+      baggage: "13",
+      timeZone: "Asia/Shanghai",
+      scheduled: "2026-12-25 10:15:00",
+      scheduledUTC: "2026-12-25T02:15:00.000Z",
+      actual: {
+        time: "2026-12-25 10:10:00",
+        timeUTC: "2026-12-25T02:10:00.000Z",
+        kind: "actual",
+        runway: false,
+      },
+    },
+    delay: { departure: 5, arrival: 0 },
+    aircraft: "Boeing 737-800",
+    duration: "2h 15m",
+    operatedBy: "China Eastern Airlines",
+    codeshares: ["CA8322"],
+  };
+}
+
 function fakeDeps(overrides) {
   const o = overrides || {};
-  const calls = { flight: [], route: [] };
+  const calls = { flight: [], route: [], fs: [] };
   const api = o.api || {
     queryFlight: async (flightNo, date) => {
       calls.flight.push({ flightNo, date });
@@ -62,9 +110,18 @@ function fakeDeps(overrides) {
       };
     },
   };
+  const fs = o.fs || {
+    queryFlightStats: async (flightNo, date) => {
+      calls.fs.push({ flightNo, date });
+      return { success: false, error: "无数据", message: "FlightStats 未查到该航班数据" };
+    },
+  };
+  const merge = o.merge || require("../lib/merge");
   return {
     deps: {
       api,
+      fs,
+      merge,
       now: o.now || (() => new Date("2026-12-24T04:00:00Z")),
       resolveCity: o.resolveCity,
       listCities: o.listCities,
@@ -325,6 +382,210 @@ test("cmdFlight：api 返回 success:false 时透传 error 与 message", async (
   const r = await cmdFlight({ date: "2026-12-25" }, ["MU5101"], deps);
   assert.equal(r.ok, false);
   assert.deepEqual(r.data, { error: "请求超时", message: "请求上游超时（30000ms）" });
+});
+
+// ===================== cmdFlight 双数据源 =====================
+
+test("cmdFlight：双查成功，sources 标明两源状态且 flight 带 flightstats 与 conflicts", async () => {
+  const { deps, calls } = fakeDeps({
+    fs: {
+      queryFlightStats: async (flightNo, date) => {
+        calls.fs.push({ flightNo, date });
+        return { success: true, data: fsSuccessData() };
+      },
+    },
+  });
+  const r = await cmdFlight({ date: "2026-12-25" }, ["mu5101"], deps);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.sources, { ctrip: true, flightstats: "ok" });
+  assert.equal(calls.fs.length, 1);
+  assert.deepEqual(calls.fs[0], { flightNo: "MU5101", date: "2026-12-25" });
+  const flight = r.data.flights[0];
+  assert.ok(flight.flightstats);
+  assert.equal(flight.flightstats.status.zh, "航班到达");
+  assert.equal(flight.flightstats.departure.name, "虹桥机场");
+  assert.equal(flight.flightstats.departure.gate, "59");
+  assert.equal(flight.flightstats.arrival.baggage, "13");
+  assert.ok(Array.isArray(flight.conflicts));
+  assert.equal(flight.conflicts.length, 1);
+  assert.equal(flight.conflicts[0].field, "status");
+  // 携程字段不被覆盖
+  assert.equal(flight.status, "航班计划");
+  assert.deepEqual(JSON.parse(r.output), r.data);
+});
+
+test("cmdFlight：FlightStats 失败仍返回携程结果，sources 写明原因", async () => {
+  const { deps } = fakeDeps({
+    fs: {
+      queryFlightStats: async () => ({
+        success: false,
+        error: "请求超时",
+        message: "请求 FlightStats 超时（20000ms）",
+      }),
+    },
+  });
+  const r = await cmdFlight({ date: "2026-12-25" }, ["MU5101"], deps);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.sources, { ctrip: true, flightstats: "请求超时" });
+  assert.equal(r.data.count, 1);
+  assert.equal(r.data.flights[0].flightstats, null);
+  assert.deepEqual(r.data.flights[0].conflicts, []);
+  assert.equal(r.data.flights[0].status, "航班计划");
+  assert.deepEqual(JSON.parse(r.output), r.data);
+});
+
+test("cmdFlight：FlightStats 抛异常被转成失败结果，不 reject", async () => {
+  const seen = [];
+  const { deps } = fakeDeps({
+    fs: {
+      queryFlightStats: async () => {
+        throw new Error("boom");
+      },
+    },
+    merge: {
+      mergeFlight: (flight, fsRes) => {
+        seen.push(fsRes);
+        return require("../lib/merge").mergeFlight(flight, fsRes);
+      },
+    },
+  });
+  const r = await cmdFlight({ date: "2026-12-25" }, ["MU5101"], deps);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.sources, { ctrip: true, flightstats: "请求失败" });
+  assert.equal(r.data.flights[0].flightstats, null);
+  assert.deepEqual(seen, [
+    { success: false, error: "请求失败", message: "boom" },
+  ]);
+});
+
+test("cmdFlight：--ctrip-only 不发起 FlightStats 请求，sources.flightstats 为未查询", async () => {
+  const { deps, calls } = fakeDeps();
+  const r = await cmdFlight(
+    { date: "2026-12-25", "ctrip-only": true },
+    ["MU5101"],
+    deps
+  );
+  assert.equal(r.ok, true);
+  assert.equal(calls.flight.length, 1);
+  assert.equal(calls.fs.length, 0);
+  assert.deepEqual(r.data.sources, { ctrip: true, flightstats: "未查询" });
+  assert.equal(r.data.flights[0].flightstats, null);
+  assert.deepEqual(r.data.flights[0].conflicts, []);
+});
+
+test("cmdFlight：携程失败时不合并，FlightStats 结果被丢弃", async () => {
+  for (const rt of [1001, 1002, 2]) {
+    let mergeCalls = 0;
+    const { deps } = fakeDeps({
+      api: {
+        queryFlight: async () => ({
+          success: true,
+          data: { rt, rtmsg: "错误", flst: [] },
+        }),
+      },
+      fs: {
+        queryFlightStats: async () => ({ success: true, data: fsSuccessData() }),
+      },
+      merge: {
+        mergeFlight: (flight, fsRes) => {
+          mergeCalls++;
+          return require("../lib/merge").mergeFlight(flight, fsRes);
+        },
+      },
+    });
+    const r = await cmdFlight({ date: "2026-12-25" }, ["MU5101"], deps);
+    assert.equal(r.ok, false, `rt=${rt} 应失败`);
+    assert.equal(mergeCalls, 0, `rt=${rt} 不应调用 mergeFlight`);
+    assert.deepEqual(JSON.parse(r.output), r.data);
+    assert.equal(Object.prototype.hasOwnProperty.call(r.data, "sources"), false);
+  }
+});
+
+test("cmdFlight：参数非法时两个源都不发请求", async () => {
+  const { deps, calls } = fakeDeps();
+  const results = [
+    await cmdFlight({ date: "2026/12/20" }, ["MU5101"], deps),
+    await cmdFlight({ date: "2026-02-30" }, ["MU5101"], deps),
+    await cmdFlight({ date: "2026-12-25" }, ["!!!"], deps),
+  ];
+  for (const r of results) {
+    assert.equal(r.ok, false);
+    assert.equal(r.data.error, "参数错误");
+  }
+  assert.equal(calls.flight.length, 0);
+  assert.equal(calls.fs.length, 0);
+});
+
+test("cmdFlight：携程与 FlightStats 并行发起，总耗时明显小于串行", async () => {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const { deps } = fakeDeps({
+    api: {
+      queryFlight: async () => {
+        await delay(50);
+        return {
+          success: true,
+          data: { rt: 4, rtmsg: "服务请求成功", oq: "MU5101", flst: [rawFlight()] },
+        };
+      },
+    },
+    fs: {
+      queryFlightStats: async () => {
+        await delay(50);
+        return { success: true, data: fsSuccessData() };
+      },
+    },
+  });
+  const started = Date.now();
+  const r = await cmdFlight({ date: "2026-12-25" }, ["MU5101"], deps);
+  const elapsed = Date.now() - started;
+  assert.equal(r.ok, true);
+  assert.equal(r.data.sources.flightstats, "ok");
+  assert.ok(elapsed < 90, `并行查询耗时 ${elapsed}ms，应小于 90ms（串行约 100ms）`);
+});
+
+test("--table：flight 主表列不变并追加 FlightStats 明细块，预估值标「预计」", async () => {
+  const fsData = fsSuccessData();
+  fsData.departure.actual = {
+    time: "2026-12-25 08:08:00",
+    timeUTC: "2026-12-25T00:08:00.000Z",
+    kind: "estimated",
+    runway: false,
+  };
+  const { deps } = fakeDeps({
+    fs: { queryFlightStats: async () => ({ success: true, data: fsData }) },
+  });
+  const r = await cmdFlight({ date: "2026-12-25", table: true }, ["MU5101"], deps);
+  assert.equal(r.ok, true);
+  const header = r.output.split("\n")[0];
+  for (const col of ["航班号", "航司", "出发", "到达", "起飞", "降落", "状态"]) {
+    assert.ok(header.includes(col), `表头应含 ${col}`);
+  }
+  assert.ok(r.output.includes("FlightStats 明细（MU5101）"));
+  assert.ok(r.output.includes("预计 2026-12-25 08:08:00"));
+  assert.ok(r.output.includes("实际 2026-12-25 10:10:00"));
+  assert.ok(r.output.includes("延误"));
+  assert.ok(r.output.includes("登机口"));
+  assert.ok(r.output.includes("行李转盘"));
+  assert.ok(r.output.includes("Boeing 737-800"));
+  assert.ok(r.output.includes("2h 15m"));
+  assert.ok(r.output.includes("冲突"));
+  assert.equal(/\u001b\[/.test(r.output), false);
+});
+
+test("--table：FlightStats 无数据时明细块一行说明原因", async () => {
+  const { deps } = fakeDeps({
+    fs: {
+      queryFlightStats: async () => ({
+        success: false,
+        error: "无数据",
+        message: "FlightStats 未查到该航班数据",
+      }),
+    },
+  });
+  const r = await cmdFlight({ date: "2026-12-25", table: true }, ["MU5101"], deps);
+  assert.equal(r.ok, true);
+  assert.ok(r.output.includes("FlightStats 明细（MU5101）：无数据"));
+  assert.equal(/\u001b\[/.test(r.output), false);
 });
 
 // ===================== cmdRoute =====================

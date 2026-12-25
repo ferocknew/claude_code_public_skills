@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 携程航班动态查询工具 v261224.182639 - 无需安装依赖
+// 携程航班动态查询工具 v261224.225814 - 无需安装依赖
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -9,7 +9,7 @@ var __commonJS = (cb, mod) => function __require() {
 // lib/api.js
 var require_api = __commonJS({
   "lib/api.js"(exports2, module2) {
-    var SKILL_VERSION2 = true ? "261224.182639" : "1.0.0-dev";
+    var SKILL_VERSION2 = true ? "261224.225814" : "1.0.0-dev";
     var ENDPOINT = "https://m.ctrip.com/restapi/soa2/14566/FlightVarListQuery";
     var DEFAULT_TIMEOUT_MS = 3e4;
     function buildBody(payload) {
@@ -151,6 +151,493 @@ var require_api = __commonJS({
       query,
       queryFlight,
       queryRoute
+    };
+  }
+});
+
+// lib/flightstats.js
+var require_flightstats = __commonJS({
+  "lib/flightstats.js"(exports2, module2) {
+    var SKILL_VERSION2 = true ? "261224.225814" : "1.0.0-dev";
+    var BASE = "https://www.flightstats.com";
+    var DEFAULT_TIMEOUT_MS = 2e4;
+    var DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+    var NEXT_DATA_MARKER = "__NEXT_DATA__";
+    function isPlainObject(value) {
+      return value !== null && typeof value === "object" && !Array.isArray(value);
+    }
+    function textOrNull(value) {
+      if (value === null || value === void 0) return null;
+      const s = String(value).trim();
+      return s === "" ? null : s;
+    }
+    function isValidDate(date) {
+      if (typeof date !== "string") return false;
+      const m = DATE_RE.exec(date);
+      if (!m) return false;
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const dt = /* @__PURE__ */ new Date(0);
+      dt.setUTCFullYear(year, month - 1, day);
+      dt.setUTCHours(0, 0, 0, 0);
+      return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+    }
+    function isTimeoutError(err) {
+      if (!err) return false;
+      if (err.name === "TimeoutError" || err.name === "AbortError") return true;
+      const cause = err.cause;
+      return !!(cause && (cause.name === "TimeoutError" || cause.name === "AbortError"));
+    }
+    function buildUrlWithBase(base, airline, number, date) {
+      const root = String(base).replace(/\/+$/, "");
+      const [year, month, day] = String(date).split("-");
+      return `${root}/v2/flight-tracker/${airline}/${number}?year=${year}&month=${month}&date=${day}`;
+    }
+    function buildUrl(airline, number, date) {
+      return buildUrlWithBase(BASE, airline, number, date);
+    }
+    function splitFlightNo(flightNo) {
+      if (typeof flightNo !== "string" || flightNo === "") {
+        return { ok: false, reason: "\u822A\u73ED\u53F7\u4E0D\u80FD\u4E3A\u7A7A" };
+      }
+      const match = /^([A-Z0-9]{2})([0-9]{1,4})$/.exec(flightNo);
+      if (match && /[A-Z]/.test(match[1])) {
+        return {
+          ok: true,
+          airline: match[1],
+          number: match[2].padStart(4, "0")
+        };
+      }
+      if (/^[A-Z]{2}[0-9]{1,4}[A-Z]+$/.test(flightNo)) {
+        return {
+          ok: false,
+          reason: `FlightStats \u4E0D\u652F\u6301\u5E26\u5B57\u6BCD\u540E\u7F00\u7684\u822A\u73ED\u53F7: ${flightNo}`
+        };
+      }
+      if (/^[A-Z]{3,}[0-9]{1,4}$/.test(flightNo)) {
+        return {
+          ok: false,
+          reason: `FlightStats \u4EC5\u652F\u6301 2 \u4F4D\u822A\u53F8\u7801: ${flightNo}`
+        };
+      }
+      return { ok: false, reason: `\u822A\u73ED\u53F7\u683C\u5F0F\u65E0\u6548: ${flightNo}` };
+    }
+    function extractNextData(html) {
+      if (typeof html !== "string") return null;
+      let from = 0;
+      while (true) {
+        const markerIdx = html.indexOf(NEXT_DATA_MARKER, from);
+        if (markerIdx === -1) return null;
+        from = markerIdx + NEXT_DATA_MARKER.length;
+        let i = from;
+        while (i < html.length && /\s/.test(html[i])) i++;
+        if (html[i] !== "=") continue;
+        i++;
+        while (i < html.length && /\s/.test(html[i])) i++;
+        if (html[i] !== "{") continue;
+        const start = i;
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        for (; i < html.length; i++) {
+          const ch = html[i];
+          if (inString) {
+            if (escaped) {
+              escaped = false;
+            } else if (ch === "\\") {
+              escaped = true;
+            } else if (ch === '"') {
+              inString = false;
+            }
+            continue;
+          }
+          if (ch === '"') {
+            inString = true;
+          } else if (ch === "{") {
+            depth++;
+          } else if (ch === "}") {
+            depth--;
+            if (depth === 0) {
+              try {
+                return JSON.parse(html.slice(start, i + 1));
+              } catch (_) {
+                return null;
+              }
+            }
+          }
+        }
+        return null;
+      }
+    }
+    function pickFlight(nextData) {
+      const root = isPlainObject(nextData) ? nextData : null;
+      const props = root && isPlainObject(root.props) ? root.props : null;
+      const initialState = props && isPlainObject(props.initialState) ? props.initialState : null;
+      const flightTracker = initialState && isPlainObject(initialState.flightTracker) ? initialState.flightTracker : null;
+      if (!flightTracker || !Object.prototype.hasOwnProperty.call(flightTracker, "flight")) {
+        return { state: "missing" };
+      }
+      const flight = flightTracker.flight;
+      if (!isPlainObject(flight)) return { state: "missing" };
+      if (Object.keys(flight).length === 0) return { state: "empty" };
+      return { state: "data", flight };
+    }
+    function formatLocalDateTime(value) {
+      const s = textOrNull(value);
+      if (s === null) return null;
+      return s.replace("T", " ").replace(/\.\d+$/, "");
+    }
+    function airportDatePrefix(airport) {
+      const raw = textOrNull(airport && airport.date);
+      if (raw === null) return null;
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
+      return m ? m[1] : null;
+    }
+    function airportTimesPart(airport, key) {
+      const times = isPlainObject(airport.times) ? airport.times : null;
+      if (!times) return null;
+      return isPlainObject(times[key]) ? times[key] : null;
+    }
+    function joinAirportDateAndTime(airport, time24) {
+      const day = airportDatePrefix(airport);
+      return day ? `${day} ${time24}` : time24;
+    }
+    function buildScheduled(airport, schedule, suffix) {
+      const raw = textOrNull(schedule[`scheduled${suffix}`]);
+      const utc = textOrNull(schedule[`scheduled${suffix}UTC`]);
+      let scheduled = formatLocalDateTime(raw);
+      if (scheduled === null) {
+        const node = airportTimesPart(airport, "scheduled");
+        const time24 = node ? textOrNull(node.time24) : null;
+        if (time24) scheduled = joinAirportDateAndTime(airport, time24);
+      }
+      return { scheduled, scheduledUTC: utc };
+    }
+    function buildActual(airport, schedule, suffix) {
+      const raw = textOrNull(schedule[`estimatedActual${suffix}`]);
+      const utc = textOrNull(schedule[`estimatedActual${suffix}UTC`]);
+      const title = textOrNull(schedule[`estimatedActual${suffix}Title`]);
+      const runwayRaw = schedule[`estimatedActual${suffix}Runway`];
+      let time = formatLocalDateTime(raw);
+      let effectiveTitle = title;
+      if (time === null) {
+        const node = airportTimesPart(airport, "estimatedActual");
+        if (node) {
+          const time24 = textOrNull(node.time24);
+          if (time24) time = joinAirportDateAndTime(airport, time24);
+          if (effectiveTitle === null) effectiveTitle = textOrNull(node.title);
+        }
+      }
+      if (time === null && utc === null && effectiveTitle === null) return null;
+      return {
+        time,
+        timeUTC: utc,
+        // 只有上游明确标注 Actual 才算实际时间，预估值一律标 estimated
+        kind: effectiveTitle === "Actual" ? "actual" : "estimated",
+        runway: runwayRaw === true
+      };
+    }
+    function buildAirportSide(airport, schedule, suffix, withBaggage) {
+      const scheduled = buildScheduled(airport, schedule, suffix);
+      const actual = buildActual(airport, schedule, suffix);
+      const side = {
+        iata: textOrNull(airport.iata) || textOrNull(airport.fs),
+        name: textOrNull(airport.name),
+        terminal: textOrNull(airport.terminal),
+        gate: textOrNull(airport.gate)
+      };
+      if (withBaggage) side.baggage = textOrNull(airport.baggage);
+      side.timeZone = textOrNull(airport.timeZoneRegionName);
+      side.scheduled = scheduled.scheduled;
+      side.scheduledUTC = scheduled.scheduledUTC;
+      side.actual = actual;
+      return side;
+    }
+    function delayMinutes(statusObj, side) {
+      const delay = isPlainObject(statusObj.delay) ? statusObj.delay : null;
+      const part = delay && isPlainObject(delay[side]) ? delay[side] : null;
+      if (!part) return null;
+      const raw = part.minutes;
+      if (raw === null || raw === void 0 || raw === "" || typeof raw === "boolean") {
+        return null;
+      }
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    }
+    function pickAircraft(additional) {
+      const equipment = isPlainObject(additional.equipment) ? additional.equipment : null;
+      if (!equipment) return null;
+      return textOrNull(equipment.name) || textOrNull(equipment.iata);
+    }
+    function carrierLabel(value) {
+      if (typeof value === "string") return textOrNull(value);
+      if (!isPlainObject(value)) return null;
+      return textOrNull(value.name) || textOrNull(value.fs) || textOrNull(value.iata);
+    }
+    function pickOperatedBy(flight) {
+      for (const candidate of [
+        flight.operatedBy,
+        flight.operatingCarrier,
+        flight.operator
+      ]) {
+        const label = carrierLabel(candidate);
+        if (label) return label;
+      }
+      return carrierLabel(flight.carrier);
+    }
+    function normalizeCodeshares(list) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      for (const item of list) {
+        if (!isPlainObject(item)) continue;
+        const fs = textOrNull(item.fs);
+        const number = textOrNull(item.flightNumber);
+        if (fs && number) out.push(`${fs}${number}`);
+      }
+      return out;
+    }
+    function normalizeFlightStats(flight) {
+      const f = isPlainObject(flight) ? flight : {};
+      const schedule = isPlainObject(f.schedule) ? f.schedule : {};
+      const statusObj = isPlainObject(f.status) ? f.status : {};
+      const depAirport = isPlainObject(f.departureAirport) ? f.departureAirport : {};
+      const arrAirport = isPlainObject(f.arrivalAirport) ? f.arrivalAirport : {};
+      const note = isPlainObject(f.flightNote) ? f.flightNote : {};
+      const additional = isPlainObject(f.additionalFlightInfo) ? f.additionalFlightInfo : {};
+      return {
+        status: {
+          raw: textOrNull(statusObj.status),
+          description: textOrNull(statusObj.statusDescription),
+          cancelled: textOrNull(statusObj.status) === "Cancelled" || note.canceled === true,
+          diverted: statusObj.diverted === true,
+          lastUpdated: textOrNull(statusObj.lastUpdatedText)
+        },
+        departure: buildAirportSide(depAirport, schedule, "Departure", false),
+        arrival: buildAirportSide(arrAirport, schedule, "Arrival", true),
+        delay: {
+          departure: delayMinutes(statusObj, "departure"),
+          arrival: delayMinutes(statusObj, "arrival")
+        },
+        aircraft: pickAircraft(additional),
+        duration: textOrNull(additional.flightDuration),
+        operatedBy: pickOperatedBy(f),
+        codeshares: normalizeCodeshares(f.codeshares)
+      };
+    }
+    async function queryFlightStats(flightNo, date, opts) {
+      const options = opts || {};
+      const fetchImpl = options.fetchImpl || fetch;
+      const timeoutMs = options.timeoutMs == null ? DEFAULT_TIMEOUT_MS : options.timeoutMs;
+      const baseUrl = options.baseUrl || BASE;
+      const split = splitFlightNo(flightNo);
+      if (!split.ok) {
+        return { success: false, error: "\u53C2\u6570\u9519\u8BEF", message: split.reason };
+      }
+      if (!isValidDate(date)) {
+        return {
+          success: false,
+          error: "\u53C2\u6570\u9519\u8BEF",
+          message: `\u65E5\u671F\u683C\u5F0F\u5E94\u4E3A YYYY-MM-DD \u4E14\u4E3A\u6709\u6548\u65E5\u671F: ${date === null || date === void 0 ? "" : date}`
+        };
+      }
+      const url = buildUrlWithBase(baseUrl, split.airline, split.number, date);
+      let res;
+      try {
+        res = await fetchImpl(url, {
+          method: "GET",
+          headers: {
+            "user-agent": `flight-query-skill/${SKILL_VERSION2}`,
+            accept: "text/html",
+            "accept-language": "en-US"
+          },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+      } catch (err) {
+        if (isTimeoutError(err)) {
+          return {
+            success: false,
+            error: "\u8BF7\u6C42\u8D85\u65F6",
+            message: `\u8BF7\u6C42 FlightStats \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`
+          };
+        }
+        const reason = err && err.message ? err.message : String(err);
+        return {
+          success: false,
+          error: "\u8BF7\u6C42\u5931\u8D25",
+          message: `\u8BF7\u6C42 FlightStats \u5931\u8D25\uFF1A${reason}`
+        };
+      }
+      let text;
+      try {
+        text = await res.text();
+      } catch (err) {
+        if (isTimeoutError(err)) {
+          return {
+            success: false,
+            error: "\u8BF7\u6C42\u8D85\u65F6",
+            message: `\u8BFB\u53D6 FlightStats \u54CD\u5E94\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`
+          };
+        }
+        const reason = err && err.message ? err.message : String(err);
+        return {
+          success: false,
+          error: "\u8BF7\u6C42\u5931\u8D25",
+          message: `\u8BFB\u53D6 FlightStats \u54CD\u5E94\u5931\u8D25\uFF1A${reason}`
+        };
+      }
+      const ok = res.ok != null ? !!res.ok : res.status >= 200 && res.status < 300;
+      if (!ok) {
+        return {
+          success: false,
+          error: "\u4E0A\u6E38\u62D2\u7EDD",
+          message: `FlightStats \u8FD4\u56DE HTTP ${res.status}`
+        };
+      }
+      const nextData = extractNextData(text);
+      if (!nextData) {
+        return {
+          success: false,
+          error: "\u54CD\u5E94\u89E3\u6790\u5931\u8D25",
+          message: "\u672A\u80FD\u4ECE FlightStats \u9875\u9762\u63D0\u53D6 __NEXT_DATA__"
+        };
+      }
+      const picked = pickFlight(nextData);
+      if (picked.state === "empty") {
+        return {
+          success: false,
+          error: "\u65E0\u6570\u636E",
+          message: "FlightStats \u672A\u67E5\u5230\u8BE5\u822A\u73ED\u6570\u636E"
+        };
+      }
+      if (picked.state === "missing") {
+        return {
+          success: false,
+          error: "\u65E0\u6570\u636E",
+          message: "FlightStats \u54CD\u5E94\u4E2D\u7F3A\u5C11\u822A\u73ED\u6570\u636E"
+        };
+      }
+      try {
+        return { success: true, data: normalizeFlightStats(picked.flight) };
+      } catch (err) {
+        const reason = err && err.message ? err.message : String(err);
+        return {
+          success: false,
+          error: "\u54CD\u5E94\u89E3\u6790\u5931\u8D25",
+          message: `\u89E3\u6790 FlightStats \u822A\u73ED\u6570\u636E\u5931\u8D25\uFF1A${reason}`
+        };
+      }
+    }
+    module2.exports = {
+      SKILL_VERSION: SKILL_VERSION2,
+      BASE,
+      DEFAULT_TIMEOUT_MS,
+      buildUrl,
+      splitFlightNo,
+      extractNextData,
+      pickFlight,
+      normalizeFlightStats,
+      queryFlightStats
+    };
+  }
+});
+
+// lib/merge.js
+var require_merge = __commonJS({
+  "lib/merge.js"(exports2, module2) {
+    var STATUS_ZH_MAP = {
+      Scheduled: "\u822A\u73ED\u8BA1\u5212",
+      "On time": "\u51C6\u70B9",
+      Delayed: "\u822A\u73ED\u5EF6\u8BEF",
+      Cancelled: "\u822A\u73ED\u53D6\u6D88",
+      Diverted: "\u822A\u73ED\u5907\u964D",
+      Departed: "\u822A\u73ED\u8D77\u98DE",
+      Arrived: "\u822A\u73ED\u5230\u8FBE",
+      Landed: "\u822A\u73ED\u5230\u8FBE",
+      "In flight": "\u98DE\u884C\u4E2D",
+      Unknown: "\u672A\u77E5"
+    };
+    function isObject(value) {
+      return value !== null && typeof value === "object" && !Array.isArray(value);
+    }
+    function toChineseStatus(raw) {
+      if (typeof raw !== "string") return null;
+      return Object.prototype.hasOwnProperty.call(STATUS_ZH_MAP, raw) ? STATUS_ZH_MAP[raw] : raw;
+    }
+    function conflictEntry(field, ctripValue, fsValue) {
+      if (ctripValue === null || ctripValue === void 0) return null;
+      if (fsValue === null || fsValue === void 0) return null;
+      if (ctripValue === fsValue) return null;
+      return { field, ctrip: ctripValue, flightstats: fsValue };
+    }
+    function collectConflicts(ctrip, data) {
+      const conflicts = [];
+      if (!isObject(data)) return conflicts;
+      const fsStatus = isObject(data.status) ? data.status : {};
+      const fsDep = isObject(data.departure) ? data.departure : {};
+      const fsArr = isObject(data.arrival) ? data.arrival : {};
+      const ctripDep = isObject(ctrip.departure) ? ctrip.departure : {};
+      const ctripArr = isObject(ctrip.arrival) ? ctrip.arrival : {};
+      const cancelled = conflictEntry("cancelled", ctrip.cancelled, fsStatus.cancelled);
+      if (cancelled) conflicts.push(cancelled);
+      const statusConflict = conflictEntry("status", ctrip.status, toChineseStatus(fsStatus.raw));
+      if (statusConflict) conflicts.push(statusConflict);
+      const depTime = conflictEntry("departure.time", ctripDep.time, fsDep.scheduled);
+      if (depTime) conflicts.push(depTime);
+      const arrTime = conflictEntry("arrival.time", ctripArr.time, fsArr.scheduled);
+      if (arrTime) conflicts.push(arrTime);
+      return conflicts;
+    }
+    function localizeAirportSide(fsSide, ctripSide) {
+      if (!isObject(fsSide)) return fsSide;
+      const copy = Object.assign({}, fsSide);
+      if (!isObject(ctripSide)) return copy;
+      const { iata } = copy;
+      const { code, airport } = ctripSide;
+      if (typeof iata === "string" && iata !== "" && typeof code === "string" && code !== "" && iata === code && typeof airport === "string" && airport !== "") {
+        copy.name = airport;
+      }
+      return copy;
+    }
+    function localizeFlightStats(data, ctrip) {
+      const copy = Object.assign({}, data);
+      if (isObject(data.status)) {
+        copy.status = Object.assign({}, data.status, {
+          zh: toChineseStatus(data.status.raw)
+        });
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "departure")) {
+        copy.departure = localizeAirportSide(data.departure, ctrip.departure);
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "arrival")) {
+        copy.arrival = localizeAirportSide(data.arrival, ctrip.arrival);
+      }
+      return copy;
+    }
+    function mergeFlight(ctripFlight, fs) {
+      const ctrip = isObject(ctripFlight) ? ctripFlight : {};
+      const ok = isObject(fs) && fs.success === true && isObject(fs.data);
+      let flightstats = null;
+      let flightstatsSource;
+      if (ok) {
+        flightstats = localizeFlightStats(fs.data, ctrip);
+        flightstatsSource = "ok";
+      } else if (isObject(fs)) {
+        flightstatsSource = typeof fs.error === "string" && fs.error !== "" ? fs.error : "\u8BF7\u6C42\u5931\u8D25";
+      } else {
+        flightstatsSource = "\u672A\u67E5\u8BE2";
+      }
+      const conflicts = ok ? collectConflicts(ctrip, flightstats) : [];
+      const flight = Object.assign({}, ctrip, { flightstats, conflicts });
+      return {
+        flight,
+        source: { ctrip: true, flightstats: flightstatsSource },
+        conflicts
+      };
+    }
+    module2.exports = {
+      toChineseStatus,
+      mergeFlight
     };
   }
 });
@@ -553,6 +1040,8 @@ var require_cities = __commonJS({
 var require_commands = __commonJS({
   "lib/commands.js"(exports2, module2) {
     var defaultApi = require_api();
+    var defaultFlightStats = require_flightstats();
+    var defaultMerge = require_merge();
     var citiesModule = require_cities();
     var DATE_FORMAT_RE = /^\d{4}-\d{2}-\d{2}$/;
     var FLIGHT_NO_RE = /^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/;
@@ -563,6 +1052,8 @@ var require_commands = __commonJS({
       const d = deps || {};
       return {
         api: d.api || defaultApi,
+        fs: d.fs || defaultFlightStats,
+        merge: d.merge || defaultMerge,
         resolveCity: d.resolveCity || citiesModule.resolveCity,
         listCities: d.listCities || citiesModule.listCities,
         now: d.now || (() => /* @__PURE__ */ new Date())
@@ -765,6 +1256,60 @@ var require_commands = __commonJS({
       const rows = data.cities.map((c) => [c.code, c.name]);
       return renderAlignedTable(["\u57CE\u5E02\u7801", "\u57CE\u5E02\u540D"], rows);
     }
+    function statsTimeText(side) {
+      if (!side) return "\u7F3A\u5931";
+      const sched = showRaw(side.scheduled);
+      const actual = side.actual;
+      if (!actual) return `\u6682\u65E0\u8BB0\u5F55\uFF08\u8BA1\u5212 ${sched}\uFF09`;
+      const label = actual.kind === "actual" ? "\u5B9E\u9645" : "\u9884\u8BA1";
+      return `${label} ${showRaw(actual.time)}\uFF08\u8BA1\u5212 ${sched}\uFF09`;
+    }
+    function statsDelayText(value) {
+      return value === null || value === void 0 ? "\u7F3A\u5931" : `${value} \u5206\u949F`;
+    }
+    function statsConflictsText(conflicts) {
+      if (!Array.isArray(conflicts) || conflicts.length === 0) return "\u65E0";
+      return conflicts.map((c) => `${c.field}\uFF08\u643A\u7A0B: ${showRaw(c.ctrip)} / FlightStats: ${showRaw(c.flightstats)}\uFF09`).join("\uFF1B");
+    }
+    function renderFlightStatsBlock(data) {
+      const sourceLabel = data.sources && data.sources.flightstats ? data.sources.flightstats : "\u672A\u67E5\u8BE2";
+      const lines = [];
+      for (const flight of data.flights) {
+        const title = flight.flightNo || "\u822A\u73ED";
+        const fs = flight.flightstats;
+        if (!fs) {
+          lines.push(`FlightStats \u660E\u7EC6\uFF08${title}\uFF09\uFF1A${sourceLabel}`);
+          continue;
+        }
+        const status = fs.status || {};
+        const statusZh = status.zh || status.raw || "\u7F3A\u5931";
+        const statusRaw = status.raw && status.raw !== statusZh ? `\uFF08${status.raw}\uFF09` : "";
+        const description = status.description ? `\uFF0C${status.description}` : "";
+        const dep = fs.departure || {};
+        const arr = fs.arrival || {};
+        const delay = fs.delay || {};
+        lines.push(`FlightStats \u660E\u7EC6\uFF08${title}\uFF09\uFF1A`);
+        lines.push(`  \u72B6\u6001: ${statusZh}${statusRaw}${description}`);
+        lines.push(`  \u8D77\u98DE: ${statsTimeText(dep)}`);
+        lines.push(`  \u964D\u843D: ${statsTimeText(arr)}`);
+        lines.push(
+          `  \u5EF6\u8BEF: \u8D77\u98DE ${statsDelayText(delay.departure)} / \u5230\u8FBE ${statsDelayText(delay.arrival)}`
+        );
+        lines.push(`  \u767B\u673A\u53E3: \u51FA\u53D1 ${showRaw(dep.gate)} / \u5230\u8FBE ${showRaw(arr.gate)}`);
+        lines.push(`  \u884C\u674E\u8F6C\u76D8: ${showRaw(arr.baggage)}`);
+        lines.push(`  \u673A\u578B: ${showRaw(fs.aircraft)}`);
+        lines.push(`  \u65F6\u957F: ${showRaw(fs.duration)}`);
+        lines.push(`  \u6700\u540E\u66F4\u65B0: ${showRaw(status.lastUpdated)}`);
+        lines.push(`  \u51B2\u7A81: ${statsConflictsText(flight.conflicts)}`);
+      }
+      if (lines.length === 0) {
+        lines.push(`FlightStats \u660E\u7EC6\uFF1A${sourceLabel}`);
+      }
+      return lines.join("\n");
+    }
+    function renderFlightTableWithStats(data) {
+      return [renderFlightTable(data.flights), renderFlightStatsBlock(data)].join("\n");
+    }
     function success(data, opts, type) {
       const o = opts || {};
       const useTable = !!o.table && !o.json;
@@ -776,7 +1321,7 @@ var require_commands = __commonJS({
       } else if (type === "route") {
         output = renderRouteTable(data);
       } else {
-        output = renderFlightTable(data.flights);
+        output = renderFlightTableWithStats(data);
       }
       return { ok: true, data, output };
     }
@@ -795,7 +1340,13 @@ var require_commands = __commonJS({
       const rawNo = positional && positional[0];
       const flightNo = normalizeFlightNo(rawNo);
       if (!flightNo) return fail("\u53C2\u6570\u9519\u8BEF", invalidFlightNoMessage(rawNo));
-      const res = await d.api.queryFlight(flightNo, date);
+      const ctripPromise = d.api.queryFlight(flightNo, date);
+      const fsPromise = o["ctrip-only"] ? Promise.resolve(null) : Promise.resolve().then(() => d.fs.queryFlightStats(flightNo, date)).catch((err) => ({
+        success: false,
+        error: "\u8BF7\u6C42\u5931\u8D25",
+        message: err && err.message ? err.message : String(err)
+      }));
+      const [res, fsRes] = await Promise.all([ctripPromise, fsPromise]);
       if (!res || res.success !== true) {
         return fail(
           res && res.error ? res.error : "\u8BF7\u6C42\u5931\u8D25",
@@ -807,10 +1358,22 @@ var require_commands = __commonJS({
         return mapFlightError(body.rt, body.rtmsg, date);
       }
       const rawList = Array.isArray(body.flst) ? body.flst : [];
-      const flights = rawList.map(normalizeFlight);
+      let flightstatsSource;
+      if (rawList.length === 0) {
+        if (fsRes === null) flightstatsSource = "\u672A\u67E5\u8BE2";
+        else if (fsRes && fsRes.success === true) flightstatsSource = "ok";
+        else flightstatsSource = fsRes && fsRes.error ? fsRes.error : "\u8BF7\u6C42\u5931\u8D25";
+      }
+      const flights = rawList.map((raw, idx) => {
+        const flight = normalizeFlight(raw);
+        const merged = d.merge.mergeFlight(flight, fsRes);
+        if (idx === 0) flightstatsSource = merged.source.flightstats;
+        return merged.flight;
+      });
       const data = {
         query: { type: "flight", flightNo, date },
         count: flights.length,
+        sources: { ctrip: true, flightstats: flightstatsSource },
         flights
       };
       return success(data, o, "flight");
@@ -910,7 +1473,7 @@ var require_commands = __commonJS({
 // run.js
 var { SKILL_VERSION } = require_api();
 var { cmdFlight, cmdRoute, cmdCities } = require_commands();
-var BOOLEAN_OPTIONS = /* @__PURE__ */ new Set(["table", "json", "all"]);
+var BOOLEAN_OPTIONS = /* @__PURE__ */ new Set(["table", "json", "all", "ctrip-only"]);
 function parseOptions(args, startIndex) {
   const opts = {};
   const positional = [];
@@ -964,12 +1527,15 @@ function showHelp() {
   --date <YYYY-MM-DD>            \u67E5\u8BE2\u65E5\u671F\uFF0C\u9ED8\u8BA4\u4E0A\u6D77\u65F6\u533A\u4ECA\u5929\uFF08flight / route\uFF09
   --query <\u5173\u952E\u8BCD>               \u6309\u57CE\u5E02\u7801\u6216\u57CE\u5E02\u540D\u8FC7\u6EE4\uFF08cities\uFF09
   --all                          \u5C55\u5F00\u5171\u4EAB\u822A\u73ED\uFF08\u9ED8\u8BA4\u6298\u53E0\uFF0Croute\uFF09
+  --ctrip-only                   \u4EC5\u67E5\u643A\u7A0B\uFF0C\u8DF3\u8FC7 FlightStats \u6570\u636E\u6E90\uFF08flight\uFF09
   --table                        \u5BF9\u9F50\u8868\u683C\u8F93\u51FA\uFF08\u9ED8\u8BA4\u8F93\u51FA JSON\uFF09
   --json                         \u8F93\u51FA JSON\uFF08\u9ED8\u8BA4\u884C\u4E3A\u7684\u663E\u5F0F\u522B\u540D\uFF09
   -h, --help                     \u663E\u793A\u5E2E\u52A9
   -v, --version                  \u663E\u793A\u7248\u672C
 
 \u8BF4\u660E:
+  - flight \u547D\u4EE4\u5E76\u884C\u67E5\u8BE2\u643A\u7A0B\u4E0E FlightStats \u4E24\u4E2A\u6570\u636E\u6E90\uFF0C\u8017\u65F6\u7EA6\u6570\u79D2\uFF08FlightStats \u4E3B\u5BFC\uFF09\uFF1B
+    --ctrip-only \u53EF\u8DF3\u8FC7 FlightStats \u9000\u56DE\u6BEB\u79D2\u7EA7\u54CD\u5E94\u3002
   - \u57CE\u5E02\u652F\u6301\u57CE\u5E02\u7801\uFF08SHA\uFF09\u3001\u673A\u573A\u4E09\u5B57\u7801\uFF08PEK\uFF09\u4E0E\u4E2D\u6587\u540D\uFF08\u4E0A\u6D77\uFF09\uFF1B\u673A\u573A\u7801\u81EA\u52A8\u6620\u5C04\u4E3A\u57CE\u5E02\u7801\u3002
   - \u822A\u73ED\u53F7\u5FFD\u7565\u5927\u5C0F\u5199\u3001\u8FDE\u5B57\u7B26\u4E0E\u7A7A\u683C\uFF0Cmu5101\u3001MU-5101 \u5747\u5F52\u4E00\u5316\u4E3A MU5101\uFF1B\u4E0D\u505A\u524D\u7F00\u8865\u5168\u3002
   - \u65E5\u671F\u5FC5\u987B\u4E3A YYYY-MM-DD \u4E14\u662F\u771F\u5B9E\u65E5\u5386\u65E5\uFF1B\u4E0A\u6E38\u4EC5\u652F\u6301\u4ECA\u5929\u5F80\u524D 4 \u5929\u8D77\u7684\u65E5\u671F\u3002

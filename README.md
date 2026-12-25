@@ -44,7 +44,7 @@
 | `file_code_box` | FileCodeBox | 文件快递柜 - 匿名口令分享文本和文件，上传后返回提取码和分享链接 |
 | `nexus3-skill` | Nexus3 Ops | Nexus3 私服 REST API 操作：查询与删除 docker/npm/pypi/maven 组件 |
 | `memos-node` | Memos API Client | 自托管 Memos 客户端：memo 增删改查/归档/置顶/评论/标签与附件管理 |
-| `flight-query` | Flight Status Query | 携程航班动态查询：按航班号或航线查起降时间、航站楼与航班状态，内置城市码表 |
+| `flight-query` | Flight Status Query | 携程 + FlightStats 双源航班动态查询：按航班号或航线查计划与实际起降时间、航站楼、登机口、延误与航班状态，内置城市码表 |
 
 ## 项目规范与约束
 

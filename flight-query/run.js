@@ -18,7 +18,7 @@ const { SKILL_VERSION } = require("./lib/api");
 const { cmdFlight, cmdRoute, cmdCities } = require("./lib/commands");
 
 // 布尔开关不能吞掉后面的位置参数（如 route --table 上海 北京）
-const BOOLEAN_OPTIONS = new Set(["table", "json", "all"]);
+const BOOLEAN_OPTIONS = new Set(["table", "json", "all", "ctrip-only"]);
 
 function parseOptions(args, startIndex) {
   const opts = {};
@@ -74,12 +74,15 @@ function showHelp() {
   --date <YYYY-MM-DD>            查询日期，默认上海时区今天（flight / route）
   --query <关键词>               按城市码或城市名过滤（cities）
   --all                          展开共享航班（默认折叠，route）
+  --ctrip-only                   仅查携程，跳过 FlightStats 数据源（flight）
   --table                        对齐表格输出（默认输出 JSON）
   --json                         输出 JSON（默认行为的显式别名）
   -h, --help                     显示帮助
   -v, --version                  显示版本
 
 说明:
+  - flight 命令并行查询携程与 FlightStats 两个数据源，耗时约数秒（FlightStats 主导）；
+    --ctrip-only 可跳过 FlightStats 退回毫秒级响应。
   - 城市支持城市码（SHA）、机场三字码（PEK）与中文名（上海）；机场码自动映射为城市码。
   - 航班号忽略大小写、连字符与空格，mu5101、MU-5101 均归一化为 MU5101；不做前缀补全。
   - 日期必须为 YYYY-MM-DD 且是真实日历日；上游仅支持今天往前 4 天起的日期。
