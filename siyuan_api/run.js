@@ -9,8 +9,6 @@
  * 版本: 0.0.1
  */
 
-const fetch = globalThis.fetch;
-
 // 版本号（打包时会通过 __VERSION 注入）
 const SKILL_VERSION = typeof __VERSION !== "undefined" ? __VERSION : "0.0.1-dev";
 
@@ -97,10 +95,22 @@ function showHelp() {
   --format <type>                输出格式（json/yaml/table/default）
   --notebook <id>                笔记本 ID
   --path <path>                  路径
+  --title <t>                    文档新标题（doc rename；doc create 不读取该选项）
+  --parentID <id>                父块 ID（block prepend / append 必填；block insert / move 可作锚点）
+  --nextID <id>                  后一个锚点块 ID（block insert 插到该块之前）
+  --previousID <id>              前一个锚点块 ID（block insert 插到该块之后；block move 用它或 --parentID）
+                                 以上三个锚点选项大小写不敏感
+  --attrs <json>                 块属性 JSON（attr set）
+  --url <url>                    思源笔记服务地址（临时覆盖 SIYUAN_URL）
+  --token <token>                API Token（临时覆盖 SIYUAN_API_TOKEN）
+  --                             选项终止符：其后的参数全部按位置参数处理（选项需写在 -- 之前）
 
 环境变量:
-  SIYUAN_URL                     思源笔记地址（默认 http://127.0.0.1:6806）
-  SIYUAN_API_TOKEN                API Token（设置 > 关于 中获取）
+  SIYUAN_URL                     思源笔记地址（无默认值；本机桌面端通常为 http://127.0.0.1:6806）
+  SIYUAN_API_TOKEN               API Token（设置 > 关于 中获取）
+  SIYUAN_TIMEOUT_MS              请求超时毫秒数（正整数，默认 30000）
+
+  优先级: --url / --token > 环境变量 > 同目录 .env
 
 示例:
   # 查看系统版本
@@ -110,7 +120,7 @@ function showHelp() {
   node skill.js notebook ls
 
   # SQL 查询
-  node skill.js sql "SELECT * FROM blocks WHERE type=\\'d\\' LIMIT 10"
+  node skill.js sql "SELECT * FROM blocks WHERE type='d' LIMIT 10"
 
   # 导出文档为 Markdown
   node skill.js export md 20231230123456-abcdef
@@ -138,7 +148,6 @@ function showHelp() {
  */
 function showVersion() {
   console.log(`思源笔记 REST API 工具 v${SKILL_VERSION}`);
-  console.log("默认端点: http://127.0.0.1:6806");
 }
 
 /**
@@ -147,28 +156,28 @@ function showVersion() {
 function main() {
   const { positional, options } = parseArgs(process.argv.slice(2));
 
-  // 检查版本标志（-v/--version 可能被解析器归入 options）
-  if (options.v || options.version) {
+  // 检查版本标志（-v 与 --version 统一解析为 options.version）
+  if (options.version) {
     showVersion();
     return;
   }
 
-  // 检查帮助标志
-  if (!positional[0] || options.h || options.help) {
+  // 检查帮助标志（-h 与 --help 统一解析为 options.help）
+  if (!positional[0] || options.help) {
     showHelp();
     return;
   }
 
   const command = positional[0];
 
-  // 解析环境配置：加载 .env + 从 positional 中剥离 URL/Token
-  const { url, token, args } = resolveEnv(positional.slice(1));
+  // 解析环境配置：--url / --token > 环境变量 > .env，位置参数原样传给子命令
+  const { url, token, args } = resolveEnv(positional.slice(1), options);
 
   // 检查必需参数
   if (!url) {
     console.error("错误: 请提供思源笔记服务地址");
     console.error("可以通过以下方式提供:");
-    console.error("  1. 命令参数: node skill.js notebook ls <url> <token>");
+    console.error("  1. 命令行选项: node skill.js notebook ls --url http://127.0.0.1:6806 --token <token>");
     console.error("  2. 环境变量: export SIYUAN_URL=http://127.0.0.1:6806");
     console.error("  3. 同目录 .env 文件: SIYUAN_URL=http://127.0.0.1:6806");
     process.exit(1);
@@ -177,7 +186,7 @@ function main() {
   if (!token) {
     console.error("错误: 请提供 API Token");
     console.error("可以通过以下方式提供:");
-    console.error("  1. 命令参数: node skill.js notebook ls <url> <token>");
+    console.error("  1. 命令行选项: node skill.js notebook ls --token <token>");
     console.error("  2. 环境变量: export SIYUAN_API_TOKEN=your-token");
     console.error("  3. 同目录 .env 文件: SIYUAN_API_TOKEN=your-token");
     console.error("\n💡 Token 获取路径: 思源笔记 > 设置 > 关于 > API Token");

@@ -1,6 +1,6 @@
 # 查询案例 — 思源笔记 API
 
-只读检索笔记本、文档、块、属性。所有命令需先配置 `SIYUAN_URL` 与 `SIYUAN_API_TOKEN`（见 SKILL.md）。
+只读检索笔记本、文档、块、属性。所有命令需先配置 `SIYUAN_URL` 与 `SIYUAN_API_TOKEN`（见 SKILL.md），或用 `--url` / `--token` 逐条指定。
 
 ---
 

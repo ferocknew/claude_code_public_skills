@@ -1,6 +1,6 @@
 # 修改案例 — 思源笔记 API
 
-改写或删除已有文档、块、属性，以及从 Memory MCP 同步实体。所有命令需先配置 `SIYUAN_URL` 与 `SIYUAN_API_TOKEN`（见 SKILL.md）。
+改写或删除已有文档、块、属性，以及从 Memory MCP 同步实体。所有命令需先配置 `SIYUAN_URL` 与 `SIYUAN_API_TOKEN`（见 SKILL.md），或用 `--url` / `--token` 逐条指定。
 
 > ⚠️ 删除类操作（`doc remove` / `block delete`）**不可逆，不推荐日常使用**。确需删除时，务必先用 `sql` 核对 ID 并备份内容；本文件不提供删除示例，以防误操作。
 
@@ -24,6 +24,8 @@ node skill.js block update <block-id> "替换后的新内容"
 node skill.js block move <block-id> --previousID <target-id>
 node skill.js block move <block-id> --parentID <target-id>
 ```
+
+> ⚠️ `block update` 用新内容整体替换该块。`block move` 按 `<block-id>` 移动指定的块，它的子块（如列表项下的子项、标题下的正文）是否随之移动**取决于思源服务端行为，未做实测**。建议操作前用 `block children <block-id>` 或 `block kramdown <block-id>` 确认层级，操作后复核结果。
 
 ---
 

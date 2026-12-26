@@ -35,17 +35,37 @@ function generateObsTitle(content) {
 }
 
 /**
+ * 转义 SQL 单引号字面量：' 替换为 ''
+ * NUL 字符无法安全表达，直接拒绝
+ * @param {*} value - 待转义的值
+ * @param {string} label - 参数名，仅用于错误说明
+ */
+function escapeSqlString(value, label) {
+  const str = String(value);
+  if (str.includes("\0")) {
+    throw new Error(`${label} 含非法字符（NUL），拒绝执行 SQL`);
+  }
+  return str.replace(/'/g, "''");
+}
+
+/**
+ * 转义 SQL LIKE 模式：先转义 \，再转义 % 与 _（需配合 ESCAPE '\'）
+ * @param {*} value - 待转义的值
+ * @param {string} label - 参数名，仅用于错误说明
+ */
+function escapeSqlLike(value, label) {
+  const str = String(value).replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+  return escapeSqlString(str, label);
+}
+
+/**
  * 通过 hpath 查找文档 ID
  */
 async function findDoc(url, token, notebookId, hpath) {
-  try {
-    const data = await siyuanPost(url, token, "/api/query/sql", {
-      stmt: `SELECT id FROM blocks WHERE box='${notebookId}' AND type='d' AND hpath='${hpath}' LIMIT 1`
-    });
-    return Array.isArray(data) && data.length > 0 ? data[0].id : null;
-  } catch {
-    return null;
-  }
+  const data = await siyuanPost(url, token, "/api/query/sql", {
+    stmt: `SELECT id FROM blocks WHERE box='${escapeSqlString(notebookId, "notebookId")}' AND type='d' AND hpath='${escapeSqlString(hpath, "hpath")}' LIMIT 1`
+  });
+  return Array.isArray(data) && data.length > 0 ? data[0].id : null;
 }
 
 /**
@@ -54,14 +74,10 @@ async function findDoc(url, token, notebookId, hpath) {
  */
 async function findDocByUuid(url, token, notebookId, memoryUuid) {
   if (!memoryUuid) return null;
-  try {
-    const data = await siyuanPost(url, token, "/api/query/sql", {
-      stmt: `SELECT id FROM blocks WHERE box='${notebookId}' AND type='d' AND content LIKE '%${memoryUuid}%' LIMIT 1`
-    });
-    return Array.isArray(data) && data.length > 0 ? data[0].id : null;
-  } catch {
-    return null;
-  }
+  const data = await siyuanPost(url, token, "/api/query/sql", {
+    stmt: `SELECT id FROM blocks WHERE box='${escapeSqlString(notebookId, "notebookId")}' AND type='d' AND content LIKE '%${escapeSqlLike(memoryUuid, "memoryUuid")}%' ESCAPE '\\' LIMIT 1`
+  });
+  return Array.isArray(data) && data.length > 0 ? data[0].id : null;
 }
 
 // ──────────────────────────── builders ────────────────────────────
@@ -155,6 +171,20 @@ function buildObsMd(content, parentName, parentId, date, obsUuid) {
  * @returns {Promise<{entityId, observations}>}
  */
 async function syncEntity(url, token, notebookId, entityData) {
+  // 发出任何请求前完成必填校验，避免 undefined 拼进路径与 SQL
+  if (typeof notebookId !== "string" || notebookId.trim() === "") {
+    throw new Error("sync 失败: 缺少目标笔记本 ID");
+  }
+  if (typeof entityData !== "object" || entityData === null || Array.isArray(entityData)) {
+    throw new Error("sync 失败: 缺少实体数据");
+  }
+  if (typeof entityData.name !== "string" || entityData.name.trim() === "") {
+    throw new Error("sync 失败: 缺少必填字段 name（实体名称）");
+  }
+  if (typeof entityData.entityType !== "string" || entityData.entityType.trim() === "") {
+    throw new Error("sync 失败: 缺少必填字段 entityType（实体类型）");
+  }
+
   const {
     name,
     entityType,
