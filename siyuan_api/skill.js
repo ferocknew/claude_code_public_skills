@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 思源笔记 API 工具 v260616.170825 - 包含所有依赖，无需安装
+// 思源笔记 API 工具 v261226.174447 - 包含所有依赖，无需安装
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -9,24 +9,63 @@ var __commonJS = (cb, mod) => function __require() {
 // lib/parser.js
 var require_parser = __commonJS({
   "lib/parser.js"(exports2, module2) {
+    var SHORT_FLAGS = {
+      "-h": "help",
+      "-v": "version"
+    };
+    var LONG_FLAGS = {
+      help: "help",
+      version: "version"
+    };
+    var VALUE_OPTIONS = /* @__PURE__ */ new Set([
+      "format",
+      "notebook",
+      "path",
+      "title",
+      "parentid",
+      "nextid",
+      "previousid",
+      "attrs",
+      "url",
+      "token"
+    ]);
     function parseArgs2(args) {
       const options = {};
       const positional = [];
       for (let i = 0; i < args.length; i++) {
-        if (args[i].startsWith("--")) {
-          const key = args[i].slice(2).toLowerCase();
-          const value = args[i + 1];
-          if (value && !value.startsWith("--")) {
-            options[key] = value;
-            i++;
-          } else {
-            options[key] = true;
+        const arg = args[i];
+        if (arg === "--") {
+          for (let j = i + 1; j < args.length; j++) {
+            positional.push(args[j]);
           }
-        } else if (args[i].startsWith("-")) {
-          options[args[i].slice(1)] = true;
-        } else {
-          positional.push(args[i]);
+          break;
         }
+        if (Object.prototype.hasOwnProperty.call(SHORT_FLAGS, arg)) {
+          options[SHORT_FLAGS[arg]] = true;
+          continue;
+        }
+        if (arg.startsWith("--") && Object.prototype.hasOwnProperty.call(LONG_FLAGS, arg.slice(2).toLowerCase())) {
+          options[LONG_FLAGS[arg.slice(2).toLowerCase()]] = true;
+          continue;
+        }
+        if (arg.startsWith("--") && arg.includes("=")) {
+          const eq = arg.indexOf("=");
+          const key = arg.slice(2, eq).toLowerCase();
+          if (VALUE_OPTIONS.has(key)) {
+            options[key] = arg.slice(eq + 1);
+          } else {
+            positional.push(arg);
+          }
+          continue;
+        }
+        if (arg.startsWith("--") && VALUE_OPTIONS.has(arg.slice(2).toLowerCase())) {
+          if (i + 1 < args.length) {
+            options[arg.slice(2).toLowerCase()] = args[i + 1];
+            i++;
+          }
+          continue;
+        }
+        positional.push(arg);
       }
       return { positional, options };
     }
@@ -39,20 +78,66 @@ var require_parser = __commonJS({
 // lib/errors.js
 var require_errors = __commonJS({
   "lib/errors.js"(exports2, module2) {
+    var NETWORK_CODES = ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH"];
+    function describeCause(cause) {
+      if (cause.message) {
+        return String(cause.message);
+      }
+      if (Array.isArray(cause.errors) && cause.errors.length > 0) {
+        const details = cause.errors.map((e) => e && e.message || String(e));
+        return [...new Set(details)].join("\uFF1B");
+      }
+      return String(cause);
+    }
+    function getHttpStatus(error, msg) {
+      if (Number.isInteger(error.status)) {
+        return error.status;
+      }
+      const match = /^HTTP (\d{3})\b/.exec(msg);
+      return match ? Number(match[1]) : null;
+    }
+    function isNetworkError(cause) {
+      if (!cause) {
+        return false;
+      }
+      if (NETWORK_CODES.includes(cause.code) || NETWORK_CODES.some((c) => String(cause.message || "").includes(c))) {
+        return true;
+      }
+      const subErrors = Array.isArray(cause.errors) ? cause.errors : [];
+      return subErrors.some((e) => e && NETWORK_CODES.includes(e.code));
+    }
     function handleError2(error, context = "") {
       console.error(`\u274C \u9519\u8BEF: ${context}`);
       if (error) {
         console.error(error.message);
+        if (error.cause) {
+          console.error(`\u539F\u56E0: ${describeCause(error.cause)}`);
+        }
+        if (error.endpoint) {
+          console.error(`   \u8BF7\u6C42\u5730\u5740: ${error.endpoint}`);
+        }
       }
       const msg = error ? error.message : "";
-      if (msg.includes("401") || msg.includes("403")) {
+      const cause = error ? error.cause : null;
+      const httpStatus = error && !error.isSiyuanError ? getHttpStatus(error, msg) : null;
+      if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        const timeoutHint = typeof error.timeoutMs === "number" ? `\uFF08${error.timeoutMs} \u6BEB\u79D2\uFF09` : "";
+        console.error(`
+\u{1F4A1} \u63D0\u793A: \u8BF7\u6C42\u601D\u6E90\u7B14\u8BB0\u8D85\u65F6${timeoutHint}`);
+        console.error("   \u53EF\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF SIYUAN_TIMEOUT_MS\uFF08\u6BEB\u79D2\uFF0C\u6B63\u6574\u6570\uFF09\u8C03\u5927\u8D85\u65F6\u540E\u91CD\u8BD5");
+      } else if (httpStatus === 401 || httpStatus === 403) {
         console.error("\n\u{1F4A1} \u63D0\u793A: \u8BF7\u68C0\u67E5 API Token \u662F\u5426\u6B63\u786E");
         console.error("   \u601D\u6E90\u7B14\u8BB0 Token \u83B7\u53D6: \u8BBE\u7F6E > \u5173\u4E8E > API Token");
-      } else if (msg.includes("404")) {
-        console.error("\n\u{1F4A1} \u63D0\u793A: \u8BF7\u68C0\u67E5\u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u5730\u5740\u662F\u5426\u6B63\u786E");
-      } else if (msg.includes("ECONNREFUSED")) {
+      } else if (httpStatus === 404) {
+        console.error("\n\u{1F4A1} \u63D0\u793A: \u8BF7\u68C0\u67E5\u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u5730\u5740\u4E0E API \u8DEF\u5F84\u662F\u5426\u6B63\u786E");
+      } else if (isNetworkError(cause)) {
+        const baseUrl = error && error.baseUrl || process.env.SIYUAN_URL || "\u672A\u914D\u7F6E";
         console.error("\n\u{1F4A1} \u63D0\u793A: \u65E0\u6CD5\u8FDE\u63A5\u5230\u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u5668\uFF0C\u8BF7\u786E\u8BA4\u670D\u52A1\u5DF2\u542F\u52A8");
-        console.error("   \u9ED8\u8BA4\u5730\u5740: http://127.0.0.1:6806");
+        console.error(`   \u5F53\u524D\u5730\u5740: ${baseUrl}`);
+        console.error("   \u8BF7\u68C0\u67E5 SIYUAN_URL \u73AF\u5883\u53D8\u91CF\u6216\u540C\u76EE\u5F55 .env \u914D\u7F6E\uFF0C\u4E5F\u53EF\u7528 --url \u4E34\u65F6\u6307\u5B9A");
+        console.error("   \u672C\u673A\u684C\u9762\u7AEF\u901A\u5E38\u4E3A http://127.0.0.1:6806");
+      } else if (error && error.name === "SyntaxError" && error.endpoint) {
+        console.error("\n\u{1F4A1} \u63D0\u793A: \u601D\u6E90\u7B14\u8BB0\u8FD4\u56DE\u7684\u4E0D\u662F JSON\uFF0C\u8BF7\u786E\u8BA4\u5730\u5740\u6307\u5411\u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u672C\u8EAB\uFF08--url / SIYUAN_URL\uFF09\uFF0C\u800C\u4E0D\u662F\u7F51\u5173\u6216\u7F51\u9875");
       } else if (msg.includes("code: -1") || error && error.isSiyuanError) {
         console.error("\n\u{1F4A1} \u63D0\u793A: \u601D\u6E90\u7B14\u8BB0 API \u8FD4\u56DE\u9519\u8BEF\uFF0C\u8BF7\u68C0\u67E5\u8BF7\u6C42\u53C2\u6570");
       }
@@ -69,6 +154,14 @@ var require_env = __commonJS({
   "lib/env.js"(exports2, module2) {
     var fs = require("fs");
     var path = require("path");
+    function parseEnvValue(raw) {
+      const val = raw.trim();
+      const first = val[0];
+      if (val.length >= 2 && (first === '"' || first === "'") && val[val.length - 1] === first) {
+        return val.slice(1, -1);
+      }
+      return val.replace(/\s+#.*$/, "").trim();
+    }
     function loadEnvFile(envPath2) {
       if (!fs.existsSync(envPath2)) return;
       const envContent = fs.readFileSync(envPath2, "utf-8");
@@ -78,54 +171,81 @@ var require_env = __commonJS({
         const eqIdx = trimmed.indexOf("=");
         if (eqIdx < 1) return;
         const key = trimmed.slice(0, eqIdx).trim();
-        const val = trimmed.slice(eqIdx + 1).trim();
-        process.env[key] = val;
+        const val = parseEnvValue(trimmed.slice(eqIdx + 1));
+        if (!process.env[key]) process.env[key] = val;
       });
     }
     var envPath = fs.existsSync(path.join(__dirname, ".env")) ? path.join(__dirname, ".env") : path.join(__dirname, "..", ".env");
     loadEnvFile(envPath);
-    function resolve(positional) {
-      let url = process.env.SIYUAN_URL || "";
-      let token = process.env.SIYUAN_API_TOKEN || process.env.SIYUAN_TOKEN || "";
+    function resolve(positional, options = {}) {
+      const url = options.url || process.env.SIYUAN_URL || "";
+      const token = options.token || process.env.SIYUAN_API_TOKEN || process.env.SIYUAN_TOKEN || "";
       const args = [...positional];
-      if (args.length > 0 && /^https?:\/\//i.test(args[0])) {
-        url = args.shift();
-      }
-      if (args.length > 0 && /^[A-Za-z0-9]{10,}$/.test(args[0])) {
-        token = args.shift();
-      }
       return { url, token, args };
     }
-    module2.exports = { resolve };
+    module2.exports = { resolve, loadEnvFile };
   }
 });
 
 // lib/api.js
 var require_api = __commonJS({
   "lib/api.js"(exports2, module2) {
-    var fetch2 = globalThis.fetch;
-    async function siyuanPost(url, token, apiPath, params = {}) {
+    var fetch = globalThis.fetch;
+    var DEFAULT_TIMEOUT_MS = 3e4;
+    var MAX_TIMEOUT_MS = 2147483647;
+    function normalizeTimeoutMs(value) {
+      if (typeof value !== "number" && typeof value !== "string") return null;
+      if (value === "") return null;
+      const num = typeof value === "number" ? value : Number(value);
+      if (!Number.isInteger(num) || num <= 0 || num > MAX_TIMEOUT_MS) return null;
+      return num;
+    }
+    function getTimeoutMs(overrideMs) {
+      return normalizeTimeoutMs(overrideMs) ?? normalizeTimeoutMs(process.env.SIYUAN_TIMEOUT_MS) ?? DEFAULT_TIMEOUT_MS;
+    }
+    async function siyuanPost(url, token, apiPath, params = {}, options = {}) {
       const endpoint = url.replace(/\/$/, "") + apiPath;
-      const response = await fetch2(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Token ${token}`
-        },
-        body: JSON.stringify(params)
-      });
-      if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`HTTP ${response.status}: ${error}`);
+      const timeoutMs = getTimeoutMs(options.timeoutMs);
+      const attachRequestInfo = (error) => {
+        error.endpoint = endpoint;
+        error.baseUrl = url;
+        error.timeoutMs = timeoutMs;
+        return error;
+      };
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Token ${token}`
+          },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+      } catch (error) {
+        throw attachRequestInfo(error);
       }
-      const result = await response.json();
-      if (result.code !== 0) {
-        const err = new Error(`\u601D\u6E90 API \u9519\u8BEF (code: ${result.code}): ${result.msg}`);
-        err.isSiyuanError = true;
-        err.code = result.code;
-        throw err;
+      try {
+        if (!response.ok) {
+          const error = new Error(`HTTP ${response.status}: ${await response.text()}`);
+          error.status = response.status;
+          throw error;
+        }
+        const result = await response.json();
+        if (result === null || typeof result !== "object") {
+          throw new Error("\u601D\u6E90 API \u54CD\u5E94\u4E0D\u662F JSON \u5BF9\u8C61");
+        }
+        if (result.code !== 0) {
+          const err = new Error(`\u601D\u6E90 API \u9519\u8BEF (code: ${result.code}): ${result.msg}`);
+          err.isSiyuanError = true;
+          err.code = result.code;
+          throw err;
+        }
+        return result.data;
+      } catch (error) {
+        throw attachRequestInfo(error);
       }
-      return result.data;
     }
     module2.exports = {
       siyuanPost
@@ -143,26 +263,29 @@ var require_sync_entity = __commonJS({
       if (match) return match[1].trim();
       return text.length <= 20 ? text : text.substring(0, 15);
     }
-    async function findDoc(url, token, notebookId, hpath) {
-      try {
-        const data = await siyuanPost(url, token, "/api/query/sql", {
-          stmt: `SELECT id FROM blocks WHERE box='${notebookId}' AND type='d' AND hpath='${hpath}' LIMIT 1`
-        });
-        return Array.isArray(data) && data.length > 0 ? data[0].id : null;
-      } catch {
-        return null;
+    function escapeSqlString(value, label) {
+      const str = String(value);
+      if (str.includes("\0")) {
+        throw new Error(`${label} \u542B\u975E\u6CD5\u5B57\u7B26\uFF08NUL\uFF09\uFF0C\u62D2\u7EDD\u6267\u884C SQL`);
       }
+      return str.replace(/'/g, "''");
+    }
+    function escapeSqlLike(value, label) {
+      const str = String(value).replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+      return escapeSqlString(str, label);
+    }
+    async function findDoc(url, token, notebookId, hpath) {
+      const data = await siyuanPost(url, token, "/api/query/sql", {
+        stmt: `SELECT id FROM blocks WHERE box='${escapeSqlString(notebookId, "notebookId")}' AND type='d' AND hpath='${escapeSqlString(hpath, "hpath")}' LIMIT 1`
+      });
+      return Array.isArray(data) && data.length > 0 ? data[0].id : null;
     }
     async function findDocByUuid(url, token, notebookId, memoryUuid) {
       if (!memoryUuid) return null;
-      try {
-        const data = await siyuanPost(url, token, "/api/query/sql", {
-          stmt: `SELECT id FROM blocks WHERE box='${notebookId}' AND type='d' AND content LIKE '%${memoryUuid}%' LIMIT 1`
-        });
-        return Array.isArray(data) && data.length > 0 ? data[0].id : null;
-      } catch {
-        return null;
-      }
+      const data = await siyuanPost(url, token, "/api/query/sql", {
+        stmt: `SELECT id FROM blocks WHERE box='${escapeSqlString(notebookId, "notebookId")}' AND type='d' AND content LIKE '%${escapeSqlLike(memoryUuid, "memoryUuid")}%' ESCAPE '\\' LIMIT 1`
+      });
+      return Array.isArray(data) && data.length > 0 ? data[0].id : null;
     }
     function buildEntityMd({ name, entityType, uuid, date, tags, obsList, relations }) {
       const tagStr = (tags || [entityType]).join(", ");
@@ -229,6 +352,18 @@ var require_sync_entity = __commonJS({
       return md;
     }
     async function syncEntity2(url, token, notebookId, entityData) {
+      if (typeof notebookId !== "string" || notebookId.trim() === "") {
+        throw new Error("sync \u5931\u8D25: \u7F3A\u5C11\u76EE\u6807\u7B14\u8BB0\u672C ID");
+      }
+      if (typeof entityData !== "object" || entityData === null || Array.isArray(entityData)) {
+        throw new Error("sync \u5931\u8D25: \u7F3A\u5C11\u5B9E\u4F53\u6570\u636E");
+      }
+      if (typeof entityData.name !== "string" || entityData.name.trim() === "") {
+        throw new Error("sync \u5931\u8D25: \u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5 name\uFF08\u5B9E\u4F53\u540D\u79F0\uFF09");
+      }
+      if (typeof entityData.entityType !== "string" || entityData.entityType.trim() === "") {
+        throw new Error("sync \u5931\u8D25: \u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5 entityType\uFF08\u5B9E\u4F53\u7C7B\u578B\uFF09");
+      }
       const {
         name,
         entityType,
@@ -3321,12 +3456,12 @@ var require_doc = __commonJS({
       const title = options.title;
       if (!notebook) {
         console.error("\u9519\u8BEF: \u9700\u8981\u63D0\u4F9B --notebook \u53C2\u6570");
-        console.error("\u7528\u6CD5: node skill.js doc create --notebook <id> --path <path> [--title <title>] <markdown>");
+        console.error("\u7528\u6CD5: node skill.js doc create --notebook <id> --path <path> <markdown>");
         process.exit(1);
       }
       if (!docPath) {
         console.error("\u9519\u8BEF: \u9700\u8981\u63D0\u4F9B --path \u53C2\u6570");
-        console.error("\u7528\u6CD5: node skill.js doc create --notebook <id> --path <path> [--title <title>] <markdown>");
+        console.error("\u7528\u6CD5: node skill.js doc create --notebook <id> --path <path> <markdown>");
         process.exit(1);
       }
       const md = markdown || "";
@@ -3971,8 +4106,7 @@ var require_cmd = __commonJS({
 });
 
 // run.js
-var fetch = globalThis.fetch;
-var SKILL_VERSION = true ? "260616.170825" : "0.0.1-dev";
+var SKILL_VERSION = true ? "261226.174447" : "0.0.1-dev";
 var { parseArgs } = require_parser();
 var { handleError } = require_errors();
 var { resolve: resolveEnv } = require_env();
@@ -4051,10 +4185,22 @@ function showHelp() {
   --format <type>                \u8F93\u51FA\u683C\u5F0F\uFF08json/yaml/table/default\uFF09
   --notebook <id>                \u7B14\u8BB0\u672C ID
   --path <path>                  \u8DEF\u5F84
+  --title <t>                    \u6587\u6863\u65B0\u6807\u9898\uFF08doc rename\uFF1Bdoc create \u4E0D\u8BFB\u53D6\u8BE5\u9009\u9879\uFF09
+  --parentID <id>                \u7236\u5757 ID\uFF08block prepend / append \u5FC5\u586B\uFF1Bblock insert / move \u53EF\u4F5C\u951A\u70B9\uFF09
+  --nextID <id>                  \u540E\u4E00\u4E2A\u951A\u70B9\u5757 ID\uFF08block insert \u63D2\u5230\u8BE5\u5757\u4E4B\u524D\uFF09
+  --previousID <id>              \u524D\u4E00\u4E2A\u951A\u70B9\u5757 ID\uFF08block insert \u63D2\u5230\u8BE5\u5757\u4E4B\u540E\uFF1Bblock move \u7528\u5B83\u6216 --parentID\uFF09
+                                 \u4EE5\u4E0A\u4E09\u4E2A\u951A\u70B9\u9009\u9879\u5927\u5C0F\u5199\u4E0D\u654F\u611F
+  --attrs <json>                 \u5757\u5C5E\u6027 JSON\uFF08attr set\uFF09
+  --url <url>                    \u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u5730\u5740\uFF08\u4E34\u65F6\u8986\u76D6 SIYUAN_URL\uFF09
+  --token <token>                API Token\uFF08\u4E34\u65F6\u8986\u76D6 SIYUAN_API_TOKEN\uFF09
+  --                             \u9009\u9879\u7EC8\u6B62\u7B26\uFF1A\u5176\u540E\u7684\u53C2\u6570\u5168\u90E8\u6309\u4F4D\u7F6E\u53C2\u6570\u5904\u7406\uFF08\u9009\u9879\u9700\u5199\u5728 -- \u4E4B\u524D\uFF09
 
 \u73AF\u5883\u53D8\u91CF:
-  SIYUAN_URL                     \u601D\u6E90\u7B14\u8BB0\u5730\u5740\uFF08\u9ED8\u8BA4 http://127.0.0.1:6806\uFF09
-  SIYUAN_API_TOKEN                API Token\uFF08\u8BBE\u7F6E > \u5173\u4E8E \u4E2D\u83B7\u53D6\uFF09
+  SIYUAN_URL                     \u601D\u6E90\u7B14\u8BB0\u5730\u5740\uFF08\u65E0\u9ED8\u8BA4\u503C\uFF1B\u672C\u673A\u684C\u9762\u7AEF\u901A\u5E38\u4E3A http://127.0.0.1:6806\uFF09
+  SIYUAN_API_TOKEN               API Token\uFF08\u8BBE\u7F6E > \u5173\u4E8E \u4E2D\u83B7\u53D6\uFF09
+  SIYUAN_TIMEOUT_MS              \u8BF7\u6C42\u8D85\u65F6\u6BEB\u79D2\u6570\uFF08\u6B63\u6574\u6570\uFF0C\u9ED8\u8BA4 30000\uFF09
+
+  \u4F18\u5148\u7EA7: --url / --token > \u73AF\u5883\u53D8\u91CF > \u540C\u76EE\u5F55 .env
 
 \u793A\u4F8B:
   # \u67E5\u770B\u7CFB\u7EDF\u7248\u672C
@@ -4064,7 +4210,7 @@ function showHelp() {
   node skill.js notebook ls
 
   # SQL \u67E5\u8BE2
-  node skill.js sql "SELECT * FROM blocks WHERE type=\\'d\\' LIMIT 10"
+  node skill.js sql "SELECT * FROM blocks WHERE type='d' LIMIT 10"
 
   # \u5BFC\u51FA\u6587\u6863\u4E3A Markdown
   node skill.js export md 20231230123456-abcdef
@@ -4088,24 +4234,23 @@ function showHelp() {
 }
 function showVersion() {
   console.log(`\u601D\u6E90\u7B14\u8BB0 REST API \u5DE5\u5177 v${SKILL_VERSION}`);
-  console.log("\u9ED8\u8BA4\u7AEF\u70B9: http://127.0.0.1:6806");
 }
 function main() {
   const { positional, options } = parseArgs(process.argv.slice(2));
-  if (options.v || options.version) {
+  if (options.version) {
     showVersion();
     return;
   }
-  if (!positional[0] || options.h || options.help) {
+  if (!positional[0] || options.help) {
     showHelp();
     return;
   }
   const command = positional[0];
-  const { url, token, args } = resolveEnv(positional.slice(1));
+  const { url, token, args } = resolveEnv(positional.slice(1), options);
   if (!url) {
     console.error("\u9519\u8BEF: \u8BF7\u63D0\u4F9B\u601D\u6E90\u7B14\u8BB0\u670D\u52A1\u5730\u5740");
     console.error("\u53EF\u4EE5\u901A\u8FC7\u4EE5\u4E0B\u65B9\u5F0F\u63D0\u4F9B:");
-    console.error("  1. \u547D\u4EE4\u53C2\u6570: node skill.js notebook ls <url> <token>");
+    console.error("  1. \u547D\u4EE4\u884C\u9009\u9879: node skill.js notebook ls --url http://127.0.0.1:6806 --token <token>");
     console.error("  2. \u73AF\u5883\u53D8\u91CF: export SIYUAN_URL=http://127.0.0.1:6806");
     console.error("  3. \u540C\u76EE\u5F55 .env \u6587\u4EF6: SIYUAN_URL=http://127.0.0.1:6806");
     process.exit(1);
@@ -4113,7 +4258,7 @@ function main() {
   if (!token) {
     console.error("\u9519\u8BEF: \u8BF7\u63D0\u4F9B API Token");
     console.error("\u53EF\u4EE5\u901A\u8FC7\u4EE5\u4E0B\u65B9\u5F0F\u63D0\u4F9B:");
-    console.error("  1. \u547D\u4EE4\u53C2\u6570: node skill.js notebook ls <url> <token>");
+    console.error("  1. \u547D\u4EE4\u884C\u9009\u9879: node skill.js notebook ls --token <token>");
     console.error("  2. \u73AF\u5883\u53D8\u91CF: export SIYUAN_API_TOKEN=your-token");
     console.error("  3. \u540C\u76EE\u5F55 .env \u6587\u4EF6: SIYUAN_API_TOKEN=your-token");
     console.error("\n\u{1F4A1} Token \u83B7\u53D6\u8DEF\u5F84: \u601D\u6E90\u7B14\u8BB0 > \u8BBE\u7F6E > \u5173\u4E8E > API Token");

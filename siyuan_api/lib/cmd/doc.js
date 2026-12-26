@@ -100,13 +100,13 @@ async function cmdDocCreate(url, token, markdown, options) {
 
   if (!notebook) {
     console.error("错误: 需要提供 --notebook 参数");
-    console.error("用法: node skill.js doc create --notebook <id> --path <path> [--title <title>] <markdown>");
+    console.error("用法: node skill.js doc create --notebook <id> --path <path> <markdown>");
     process.exit(1);
   }
 
   if (!docPath) {
     console.error("错误: 需要提供 --path 参数");
-    console.error("用法: node skill.js doc create --notebook <id> --path <path> [--title <title>] <markdown>");
+    console.error("用法: node skill.js doc create --notebook <id> --path <path> <markdown>");
     process.exit(1);
   }
 
