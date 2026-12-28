@@ -26,7 +26,6 @@
 | `figma-implement-design` | Figma Implement Design | 将 Figma 设计稿转换为生产代码（设计→代码方向） |
 | `figma-use` | Figma Plugin API | Figma Plugin API 的 MCP 封装，所有 Figma 写操作的基础技能 |
 | `game_mahjong_agent` | Mahjong Game | AI 多人麻将游戏模拟器，支持上海/四川/扬州麻将规则 |
-| `happy_agent_easy` | Happy Agent Easy | 简化的 Happy Agent 客户端，用于远程管理 Happy Coder Agent 会话 |
 | `hindsight` | Hindsight Memory | Hindsight 长期记忆 MCP 客户端，支持写入、检索、记忆浏览与维护 |
 | `jina_reader` | Jina Reader | 使用 Jina AI Reader 获取网页纯文本内容，绕过 JavaScript 渲染 |
 | `makepad-进化` | Makepad Evolution | 自我改进的 Makepad 开发技能系统 |
@@ -35,6 +34,7 @@
 | `obsidian-json-canvas` | JSON Canvas | 创建和编辑 JSON Canvas (.canvas) 文件，支持节点、边、分组 |
 | `sendmail` | Send Mail | 通过 SMTP 发送邮件，支持纯文本/HTML/Markdown、多收件人、附件 |
 | `smb-client` | SMB Client | SMB/CIFS 局域网客户端（双引擎：smbclient+纯JS），支持 Windows/NAS 文件管理 |
+| `ssh2-node` | SSH Client | SSH 客户端（Bundled）：远程命令、SFTP 传输、端口转发、密钥生成 |
 | `use-http-mcp` | HTTP MCP Tool | 原生 fetch HTTP 工具，支持 REST 请求、Basic/Bearer 鉴权与上传下载 |
 | `website_security_scan` | Security Scan | 网站安全扫描与加固：HTTP 安全头、CORS、CSP、XSS 风险检测 |
 | `where-am-i` | Where Am I | 查询公网 IP 地址、地理位置、ISP 运营商信息 |

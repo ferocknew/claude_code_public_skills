@@ -62,7 +62,6 @@ head -2 skill.js                 # 查看首行 banner 版本号
 | `gaode_map` | Bundled | 高德地图地理编码、POI 与路径规划 |
 | `gitea_api` | Bundled | Gitea REST API 仓库与镜像查询 |
 | `game_mahjong_agent` | Bundled | AI 多人麻将游戏模拟器 |
-| `happy_agent_easy` | Bundled | Happy Agent 远程会话管理客户端 |
 | `hindsight` | Bundled | Hindsight 长期记忆 MCP 客户端 |
 | `jina_reader` | Agent-only | Jina AI Reader 网页纯文本提取 |
 | `kavita-lite` | Bundled（例外） | 豆瓣图书刮削与 Kavita 元数据回填 |
