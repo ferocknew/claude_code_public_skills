@@ -30,18 +30,15 @@ function updateSkillVersion(version) {
   }
 
   let content = fs.readFileSync(skillMdPath, "utf8");
-  const versionLine = `version: ${version}`;
 
-  if (/^version: .*$/m.test(content)) {
-    content = content.replace(/^version: .*$/m, versionLine);
-  } else if (/^skill_version: .*$/m.test(content)) {
-    content = content.replace(/^skill_version: .*$/m, versionLine);
+  if (/^skill_version: .*$/m.test(content)) {
+    content = content.replace(/^skill_version: .*$/m, `skill_version: ${version}`);
   } else {
-    content = content.replace(/^(---\nname: .*\n)/m, `$1${versionLine}\n`);
+    content = content.replace(/^(---\nname: .*\n)/m, `$1skill_version: ${version}\n`);
   }
 
   fs.writeFileSync(skillMdPath, content);
-  console.log(`✓ SKILL.md 版本号已更新: ${version}`);
+  console.log(`✓ SKILL.md skill_version 已更新: ${version}`);
 }
 
 const version = getTimestamp();

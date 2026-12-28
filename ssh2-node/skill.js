@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SSH 客户端工具 v261024.233356 - 包含所有依赖，无需安装
+// SSH 客户端工具 v261228.143248 - 包含所有依赖，无需安装
 // 基于 ssh2，支持 exec / shell / sftp / tunnel / keygen
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -10,6 +10,21 @@ var __commonJS = (cb, mod) => function __require() {
 // lib/parser.js
 var require_parser = __commonJS({
   "lib/parser.js"(exports2, module2) {
+    var BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
+      "h",
+      "help",
+      "v",
+      "version",
+      "pty",
+      "force",
+      "keep-going",
+      "keepgoing",
+      "try-keyboard-interactive",
+      "trykeyboardinteractive",
+      "insecure",
+      "stdin",
+      "no-dotenv"
+    ]);
     function parseArgs2(args) {
       const options = {};
       const positional = [];
@@ -20,7 +35,24 @@ var require_parser = __commonJS({
           break;
         }
         if (arg.startsWith("--")) {
-          const key = arg.slice(2).toLowerCase();
+          const body = arg.slice(2);
+          const eq = body.indexOf("=");
+          if (eq !== -1) {
+            const eqKey = body.slice(0, eq).toLowerCase();
+            const eqValue = body.slice(eq + 1);
+            if (BOOLEAN_FLAGS.has(eqKey)) {
+              const lowered = eqValue.toLowerCase();
+              options[eqKey] = !(lowered === "" || lowered === "false" || lowered === "0" || lowered === "no");
+            } else {
+              options[eqKey] = eqValue;
+            }
+            continue;
+          }
+          const key = body.toLowerCase();
+          if (BOOLEAN_FLAGS.has(key)) {
+            options[key] = true;
+            continue;
+          }
           const value = args[i + 1];
           if (value !== void 0 && !value.startsWith("--")) {
             options[key] = value;
@@ -48,10 +80,15 @@ var require_errors = __commonJS({
       const payload = { error: context || "\u64CD\u4F5C\u5931\u8D25", message };
       const hint = buildHint(message);
       if (hint) payload.hint = hint;
-      console.error(JSON.stringify(payload));
-      process.exit(code);
+      process.stderr.write(JSON.stringify(payload) + "\n", () => process.exit(code));
     }
     function buildHint(message) {
+      if (/主机密钥校验失败/.test(message)) {
+        return "\u4E3B\u673A\u8EAB\u4EFD\u6821\u9A8C\u672A\u901A\u8FC7\uFF1A\u786E\u8BA4\u670D\u52A1\u5668\u662F\u5426\u91CD\u88C5\u6216\u66F4\u6362\u4E86\u5BC6\u94A5\uFF1B\u6838\u5BF9\u65E0\u8BEF\u540E\u66F4\u65B0 ~/.ssh/known_hosts\uFF0C\u6216\u7528 --ssh fingerprint:<SHA256:...> \u6307\u5B9A\u671F\u671B\u6307\u7EB9";
+      }
+      if (/远端 SFTP 子系统不可用/.test(message)) {
+        return "\u8FDC\u7AEF\u6CA1\u6709 SFTP \u5B50\u7CFB\u7EDF\uFF1A\u6539\u7528 exec --stdin \u6D41\u5F0F\u4E0A\u4F20\uFF0C\u4F8B\u5982 node skill.js exec 'cat > /path/file' --stdin --ssh ... < \u672C\u5730\u6587\u4EF6\uFF1B\u4E0D\u8981\u7528 base64 \u62FC\u8FDB\u547D\u4EE4\u884C";
+      }
       if (/All configured authentication methods failed/i.test(message)) {
         return "\u8BA4\u8BC1\u5931\u8D25\uFF1A\u786E\u8BA4\u7528\u6237\u540D/\u5BC6\u7801\u6B63\u786E\uFF1B\u4F7F\u7528\u52A0\u5BC6\u79C1\u94A5\u65F6\u9700\u540C\u65F6\u63D0\u4F9B passphrase\uFF1B\u670D\u52A1\u5668\u82E5\u53EA\u5141\u8BB8 keyboard-interactive\uFF0C\u8BF7\u52A0 --try-keyboard-interactive";
       }
@@ -62,10 +99,10 @@ var require_errors = __commonJS({
         return "\u8FDE\u63A5\u88AB\u62D2\u7EDD\uFF1A\u786E\u8BA4\u76EE\u6807\u4E3B\u673A SSH \u670D\u52A1\u5DF2\u542F\u52A8\uFF0C\u7AEF\u53E3\u662F\u5426\u6B63\u786E\uFF08\u9ED8\u8BA4 22\uFF09";
       }
       if (/ETIMEDOUT|Timed out while waiting/i.test(message)) {
-        return "\u8FDE\u63A5\u8D85\u65F6\uFF1A\u786E\u8BA4\u7F51\u7EDC\u53EF\u8FBE\u3001\u9632\u706B\u5899\u653E\u884C\uFF1B\u53EF\u52A0\u5927 --timeout\uFF08\u6BEB\u79D2\uFF09";
+        return "\u8FDE\u63A5\u8D85\u65F6\uFF1A\u786E\u8BA4\u7F51\u7EDC\u53EF\u8FBE\u3001\u9632\u706B\u5899\u653E\u884C\uFF1B\u53EF\u52A0\u5927 --ssh timeout:<\u6BEB\u79D2>\uFF08\u6216\u73AF\u5883\u53D8\u91CF SSH_TIMEOUT\uFF09";
       }
       if (/ENOTFOUND|getaddrinfo/i.test(message)) {
-        return "\u4E3B\u673A\u540D\u65E0\u6CD5\u89E3\u6790\uFF1A\u786E\u8BA4 --host \u62FC\u5199\u6B63\u786E\uFF0C\u6216 DNS/\u7F51\u7EDC\u53EF\u7528";
+        return "\u4E3B\u673A\u540D\u65E0\u6CD5\u89E3\u6790\uFF1A\u786E\u8BA4 --ssh host:<\u5730\u5740>\uFF08\u6216\u73AF\u5883\u53D8\u91CF SSH_HOST\uFF09\u62FC\u5199\u6B63\u786E\uFF0C\u6216 DNS \u4E0E\u7F51\u7EDC\u53EF\u7528";
       }
       if (/ENOENT/i.test(message)) {
         return "\u672C\u5730\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A\u786E\u8BA4\u8DEF\u5F84\u62FC\u5199\u6B63\u786E";
@@ -76,9 +113,206 @@ var require_errors = __commonJS({
       if (/Permission denied/i.test(message)) {
         return "\u6743\u9650\u4E0D\u8DB3\uFF1A\u786E\u8BA4\u76EE\u6807\u8DEF\u5F84\u5BF9\u5F53\u524D\u7528\u6237\u53EF\u8BFB\u5199";
       }
+      if (/EADDRINUSE/.test(message)) {
+        return "\u672C\u5730\u7AEF\u53E3\u5DF2\u88AB\u5360\u7528\uFF1A\u6362\u4E00\u4E2A --local \u7AEF\u53E3\uFF0C\u6216\u5148\u67E5\u51FA\u5360\u7528\u8FDB\u7A0B\uFF08macOS \u4E0E Linux \u53EF\u7528 lsof -i :<\u7AEF\u53E3>\uFF09";
+      }
       return null;
     }
     module2.exports = { handleError: handleError2, buildHint };
+  }
+});
+
+// lib/env.js
+var require_env = __commonJS({
+  "lib/env.js"(exports2, module2) {
+    var fs2 = require("fs");
+    var os = require("os");
+    var path2 = require("path");
+    var KNOWN_KEYS = /* @__PURE__ */ new Set([
+      "host",
+      "user",
+      "username",
+      "port",
+      "password",
+      "key",
+      "privatekey",
+      "passphrase",
+      "timeout",
+      "keepalive",
+      "fingerprint",
+      "trykeyboardinteractive",
+      "insecure"
+    ]);
+    var BARE_BOOL_KEYS = /* @__PURE__ */ new Set(["insecure", "trykeyboardinteractive"]);
+    var FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]+={0,2}$/i;
+    function isSeparator(rest) {
+      const afterLead = rest.trimStart().toLowerCase();
+      for (const key of BARE_BOOL_KEYS) {
+        if (!afterLead.startsWith(key)) continue;
+        const afterKey = afterLead.slice(key.length).trimStart();
+        if (afterKey === "" || afterKey.startsWith(",")) return true;
+      }
+      const m = /^[ \t]*([A-Za-z0-9_-]+)[ \t]*:/.exec(rest);
+      return Boolean(m) && KNOWN_KEYS.has(m[1].toLowerCase());
+    }
+    function parseKvBool(raw) {
+      if (raw === void 0) return true;
+      const s = String(raw).trim().toLowerCase();
+      return !(s === "" || s === "0" || s === "false");
+    }
+    function parseKv(str) {
+      const out = {};
+      if (typeof str !== "string" || !str) return out;
+      const segments = [];
+      let start = 0;
+      for (let i = 0; i < str.length; i++) {
+        if (str[i] !== ",") continue;
+        const rest = str.slice(i + 1);
+        if (isSeparator(rest)) {
+          segments.push(str.slice(start, i));
+          start = i + 1;
+        }
+      }
+      if (start < str.length) segments.push(str.slice(start));
+      for (const seg of segments) {
+        if (!seg) continue;
+        const idx = seg.indexOf(":");
+        if (idx === -1) {
+          const key2 = seg.trim().toLowerCase();
+          if (BARE_BOOL_KEYS.has(key2)) out[key2] = true;
+          continue;
+        }
+        const key = seg.slice(0, idx).trim().toLowerCase();
+        if (!KNOWN_KEYS.has(key)) continue;
+        const value = seg.slice(idx + 1);
+        if (BARE_BOOL_KEYS.has(key)) {
+          out[key] = parseKvBool(value);
+        } else {
+          out[key] = value;
+        }
+      }
+      return out;
+    }
+    function parseIntegerField(raw) {
+      if (raw === void 0 || raw === null) return void 0;
+      const s = String(raw).trim();
+      if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+      return s;
+    }
+    function resolveBoolOption(...candidates) {
+      for (const v of candidates) {
+        if (v !== void 0) return v === true;
+      }
+      return false;
+    }
+    function resolveSshConfig(options = {}) {
+      const fromArg = parseKv(options.ssh);
+      const host = fromArg.host || process.env.SSH_HOST;
+      const username = fromArg.user || fromArg.username || process.env.SSH_USER || process.env.SSH_USERNAME;
+      const port = parseIntegerField(fromArg.port || process.env.SSH_PORT || "22");
+      const password = fromArg.password || process.env.SSH_PASSWORD;
+      const privateKeyPath = fromArg.privatekey || fromArg.key || process.env.SSH_KEY;
+      const passphrase = fromArg.passphrase || process.env.SSH_PASSPHRASE;
+      const readyTimeout = parseIntegerField(fromArg.timeout || process.env.SSH_TIMEOUT || "20000");
+      const keepaliveInterval = parseIntegerField(
+        fromArg.keepalive || process.env.SSH_KEEPALIVE || "10000"
+      );
+      const fingerprint = fromArg.fingerprint || process.env.SSH_FINGERPRINT || null;
+      const insecure = resolveBoolOption(
+        options.insecure,
+        fromArg.insecure,
+        String(process.env.SSH_INSECURE || "").trim() === "1"
+      );
+      const knownHostsPath = process.env.SSH_KNOWN_HOSTS || path2.join(os.homedir(), ".ssh", "known_hosts");
+      const tryKeyboard = resolveBoolOption(
+        options["try-keyboard-interactive"],
+        options.trykeyboardinteractive,
+        fromArg.trykeyboardinteractive,
+        String(process.env.SSH_TRY_KEYBOARD || "").trim() === "1"
+      );
+      const config = {
+        host,
+        port,
+        username,
+        readyTimeout
+      };
+      if (password) config.password = password;
+      if (privateKeyPath) config._privateKeyPath = privateKeyPath;
+      if (passphrase) config.passphrase = passphrase;
+      if (tryKeyboard) config.tryKeyboard = true;
+      config.keepaliveInterval = keepaliveInterval;
+      config.keepaliveCountMax = 3;
+      config._hostKey = { fingerprint, insecure, knownHostsPath };
+      return config;
+    }
+    function isIntInRange(value, min, max) {
+      return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+    }
+    function validateSshConfig(config) {
+      if (!config.host) return "\u7F3A\u5C11 SSH \u4E3B\u673A\u5730\u5740\uFF0C\u8BF7\u63D0\u4F9B --ssh host:<\u5730\u5740>";
+      if (!config.username) return "\u7F3A\u5C11 SSH \u7528\u6237\u540D\uFF0C\u8BF7\u63D0\u4F9B --ssh user:<\u7528\u6237>";
+      if (!isIntInRange(config.port, 1, 65535)) {
+        return `SSH \u7AEF\u53E3\u65E0\u6548: ${config.port}\uFF08\u5E94\u4E3A 1-65535 \u7684\u6574\u6570\uFF09`;
+      }
+      if (!isIntInRange(config.readyTimeout, 1, Number.MAX_SAFE_INTEGER)) {
+        return `\u8FDE\u63A5\u8D85\u65F6\u65E0\u6548: ${config.readyTimeout}\uFF08\u5E94\u4E3A\u5927\u4E8E 0 \u7684\u6BEB\u79D2\u6570\uFF09`;
+      }
+      if (!isIntInRange(config.keepaliveInterval, 0, Number.MAX_SAFE_INTEGER)) {
+        return `keepalive \u65E0\u6548: ${config.keepaliveInterval}\uFF08\u5E94\u4E3A\u5927\u4E8E\u7B49\u4E8E 0 \u7684\u6BEB\u79D2\u6570\uFF09`;
+      }
+      const hostKey = config._hostKey || {};
+      const fingerprint = hostKey.fingerprint;
+      if (fingerprint !== null && fingerprint !== void 0 && !FINGERPRINT_RE.test(String(fingerprint))) {
+        return `\u4E3B\u673A\u5BC6\u94A5\u6307\u7EB9\u683C\u5F0F\u65E0\u6548: ${fingerprint}\uFF08\u5E94\u4E3A SHA256:<base64>\uFF09`;
+      }
+      if (!config.password && !config._privateKeyPath) {
+        return "\u7F3A\u5C11\u8BA4\u8BC1\u4FE1\u606F\uFF0C\u8BF7\u63D0\u4F9B --ssh password:<\u5BC6\u7801> \u6216 --ssh key:<\u79C1\u94A5\u8DEF\u5F84>";
+      }
+      return null;
+    }
+    function parseEnvText(content) {
+      const values = {};
+      if (typeof content !== "string" || !content) return values;
+      for (const line of content.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        if (eqIdx === -1) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        if (!key) continue;
+        let value = trimmed.slice(eqIdx + 1).trim();
+        if (value.length >= 2) {
+          const first = value[0];
+          const last = value[value.length - 1];
+          if (first === '"' && last === '"' || first === "'" && last === "'") {
+            value = value.slice(1, -1);
+          }
+        }
+        values[key] = value;
+      }
+      return values;
+    }
+    function loadDotEnv2({ baseDir, file } = {}) {
+      let envPath = null;
+      if (typeof file === "string" && file.trim()) {
+        envPath = path2.resolve(file.trim());
+      } else if (baseDir) {
+        envPath = path2.join(baseDir, ".env");
+      }
+      if (!envPath) return;
+      let content;
+      try {
+        if (!fs2.existsSync(envPath)) return;
+        content = fs2.readFileSync(envPath, "utf8");
+      } catch (e) {
+        return;
+      }
+      const values = parseEnvText(content);
+      for (const [key, value] of Object.entries(values)) {
+        if (process.env[key] === void 0) process.env[key] = value;
+      }
+    }
+    module2.exports = { parseKv, resolveSshConfig, validateSshConfig, loadDotEnv: loadDotEnv2 };
   }
 });
 
@@ -8131,11 +8365,11 @@ var require_agent = __commonJS({
       };
     })();
     var WINDOWS_PIPE_REGEX = /^[/\\][/\\]\.[/\\]pipe[/\\].+/;
-    function createAgent(path) {
-      if (process.platform === "win32" && !WINDOWS_PIPE_REGEX.test(path)) {
-        return path === "pageant" ? new PageantAgent() : new CygwinAgent(path);
+    function createAgent(path2) {
+      if (process.platform === "win32" && !WINDOWS_PIPE_REGEX.test(path2)) {
+        return path2 === "pageant" ? new PageantAgent() : new CygwinAgent(path2);
       }
-      return new OpenSSHAgent(path);
+      return new OpenSSHAgent(path2);
     }
     var AgentProtocol = (() => {
       const SSH_AGENTC_REQUEST_IDENTITIES = 11;
@@ -13110,8 +13344,8 @@ var require_SFTP = __commonJS({
   "node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/SFTP.js"(exports2, module2) {
     "use strict";
     var EventEmitter = require("events");
-    var fs = require("fs");
-    var { constants } = fs;
+    var fs2 = require("fs");
+    var { constants } = fs2;
     var {
       Readable: ReadableStream,
       Writable: WritableStream
@@ -13379,17 +13613,17 @@ var require_SFTP = __commonJS({
       // ===========================================================================
       // Client-specific ===========================================================
       // ===========================================================================
-      createReadStream(path, options) {
+      createReadStream(path2, options) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        return new ReadStream(this, path, options);
+        return new ReadStream(this, path2, options);
       }
-      createWriteStream(path, options) {
+      createWriteStream(path2, options) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        return new WriteStream(this, path, options);
+        return new WriteStream(this, path2, options);
       }
-      open(path, flags_, attrs, cb) {
+      open(path2, flags_, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         if (typeof attrs === "function") {
@@ -13408,7 +13642,7 @@ var require_SFTP = __commonJS({
           attrsFlags = attrs.flags;
           attrsLen = attrs.nb;
         }
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13416,7 +13650,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         writeUInt32BE(buf, attrsFlags, p += 4);
         if (attrsLen) {
@@ -13540,14 +13774,14 @@ var require_SFTP = __commonJS({
       fastGet(remotePath, localPath, opts, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        fastXfer(this, fs, remotePath, localPath, opts, cb);
+        fastXfer(this, fs2, remotePath, localPath, opts, cb);
       }
       fastPut(localPath, remotePath, opts, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        fastXfer(fs, this, localPath, remotePath, opts, cb);
+        fastXfer(fs2, this, localPath, remotePath, opts, cb);
       }
-      readFile(path, options, callback_) {
+      readFile(path2, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13620,13 +13854,13 @@ var require_SFTP = __commonJS({
             return callback && callback(er, buffer);
           });
         };
-        this.open(path, flag, 438, (er, handle_) => {
+        this.open(path2, flag, 438, (er, handle_) => {
           if (er)
             return callback && callback(er);
           handle = handle_;
           const tryStat = (er2, st) => {
             if (er2) {
-              this.stat(path, (er_, st_) => {
+              this.stat(path2, (er_, st_) => {
                 if (er_) {
                   return this.close(handle, () => {
                     callback && callback(er2);
@@ -13647,7 +13881,7 @@ var require_SFTP = __commonJS({
           this.fstat(handle, tryStat);
         });
       }
-      writeFile(path, data, options, callback_) {
+      writeFile(path2, data, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13666,7 +13900,7 @@ var require_SFTP = __commonJS({
         if (options.encoding && !Buffer.isEncoding(options.encoding))
           throw new Error(`Unknown encoding: ${options.encoding}`);
         const flag = options.flag || "w";
-        this.open(path, flag, options.mode, (openErr, handle) => {
+        this.open(path2, flag, options.mode, (openErr, handle) => {
           if (openErr) {
             callback && callback(openErr);
           } else {
@@ -13675,7 +13909,7 @@ var require_SFTP = __commonJS({
             if (position === null) {
               const tryStat = (er, st) => {
                 if (er) {
-                  this.stat(path, (er_, st_) => {
+                  this.stat(path2, (er_, st_) => {
                     if (er_) {
                       return this.close(handle, () => {
                         callback && callback(er);
@@ -13694,7 +13928,7 @@ var require_SFTP = __commonJS({
           }
         });
       }
-      appendFile(path, data, options, callback_) {
+      appendFile(path2, data, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13712,12 +13946,12 @@ var require_SFTP = __commonJS({
           throw new TypeError("Bad arguments");
         if (!options.flag)
           options = Object.assign({ flag: "a" }, options);
-        this.writeFile(path, data, options, callback);
+        this.writeFile(path2, data, options, callback);
       }
-      exists(path, cb) {
+      exists(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        this.stat(path, (err) => {
+        this.stat(path2, (err) => {
           cb && cb(err ? false : true);
         });
       }
@@ -13760,7 +13994,7 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} RENAME`
         );
       }
-      mkdir(path, attrs, cb) {
+      mkdir(path2, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let flags = 0;
@@ -13774,7 +14008,7 @@ var require_SFTP = __commonJS({
           flags = attrs.flags;
           attrsLen = attrs.nb;
         }
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13782,7 +14016,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -13798,10 +14032,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} MKDIR`
         );
       }
-      rmdir(path, cb) {
+      rmdir(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13809,7 +14043,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
@@ -13899,10 +14133,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} FSTAT`
         );
       }
-      stat(path, cb) {
+      stat(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13910,17 +14144,17 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} STAT`
         );
       }
-      lstat(path, cb) {
+      lstat(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13928,17 +14162,17 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} LSTAT`
         );
       }
-      opendir(path, cb) {
+      opendir(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13946,14 +14180,14 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} OPENDIR`
         );
       }
-      setstat(path, attrs, cb) {
+      setstat(path2, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let flags = 0;
@@ -13965,7 +14199,7 @@ var require_SFTP = __commonJS({
         } else if (typeof attrs === "function") {
           cb = attrs;
         }
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13973,7 +14207,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -14033,8 +14267,8 @@ var require_SFTP = __commonJS({
           mtime: toUnixTimestamp(mtime)
         }, cb);
       }
-      utimes(path, atime, mtime, cb) {
-        return this.setstat(path, {
+      utimes(path2, atime, mtime, cb) {
+        return this.setstat(path2, {
           atime: toUnixTimestamp(atime),
           mtime: toUnixTimestamp(mtime)
         }, cb);
@@ -14045,8 +14279,8 @@ var require_SFTP = __commonJS({
           gid
         }, cb);
       }
-      chown(path, uid, gid, cb) {
-        return this.setstat(path, {
+      chown(path2, uid, gid, cb) {
+        return this.setstat(path2, {
           uid,
           gid
         }, cb);
@@ -14056,15 +14290,15 @@ var require_SFTP = __commonJS({
           mode
         }, cb);
       }
-      chmod(path, mode, cb) {
-        return this.setstat(path, {
+      chmod(path2, mode, cb) {
+        return this.setstat(path2, {
           mode
         }, cb);
       }
-      readlink(path, cb) {
+      readlink(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14072,7 +14306,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14117,10 +14351,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} SYMLINK`
         );
       }
-      realpath(path, cb) {
+      realpath(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14128,7 +14362,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14173,13 +14407,13 @@ var require_SFTP = __commonJS({
           this._debug(`SFTP: Outbound: ${which} posix-rename@openssh.com`);
         }
       }
-      ext_openssh_statvfs(path, cb) {
+      ext_openssh_statvfs(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["statvfs@openssh.com"];
         if (!ext || ext !== "2")
           throw new Error("Server does not support this extended request");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 19 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14189,7 +14423,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 19, p);
         buf.utf8Write("statvfs@openssh.com", p += 4, 19);
         writeUInt32BE(buf, pathLen, p += 19);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = { extended: "statvfs@openssh.com", cb };
         const isBuffered = sendOrBuffer(this, buf);
         if (this._debug) {
@@ -14275,7 +14509,7 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} fsync@openssh.com`
         );
       }
-      ext_openssh_lsetstat(path, attrs, cb) {
+      ext_openssh_lsetstat(path2, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["lsetstat@openssh.com"];
@@ -14290,7 +14524,7 @@ var require_SFTP = __commonJS({
         } else if (typeof attrs === "function") {
           cb = attrs;
         }
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 20 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14300,7 +14534,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 20, p);
         buf.utf8Write("lsetstat@openssh.com", p += 4, 20);
         writeUInt32BE(buf, pathLen, p += 20);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -14317,13 +14551,13 @@ var require_SFTP = __commonJS({
           this._debug(`SFTP: Outbound: ${status} lsetstat@openssh.com`);
         }
       }
-      ext_openssh_expandPath(path, cb) {
+      ext_openssh_expandPath(path2, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["expand-path@openssh.com"];
         if (ext !== "1")
           throw new Error("Server does not support this extended request");
-        const pathLen = Buffer.byteLength(path);
+        const pathLen = Buffer.byteLength(path2);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 23 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14333,7 +14567,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 23, p);
         buf.utf8Write("expand-path@openssh.com", p += 4, 23);
         writeUInt32BE(buf, pathLen, p += 20);
-        buf.utf8Write(path, p += 4, pathLen);
+        buf.utf8Write(path2, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14806,13 +15040,13 @@ var require_SFTP = __commonJS({
             if (--left === 0)
               cb(err);
           };
-          if (srcHandle && (src === fs || src.outgoing.state === "open"))
+          if (srcHandle && (src === fs2 || src.outgoing.state === "open"))
             ++left;
-          if (dstHandle && (dst === fs || dst.outgoing.state === "open"))
+          if (dstHandle && (dst === fs2 || dst.outgoing.state === "open"))
             ++left;
-          if (srcHandle && (src === fs || src.outgoing.state === "open"))
+          if (srcHandle && (src === fs2 || src.outgoing.state === "open"))
             src.close(srcHandle, cbfinal);
-          if (dstHandle && (dst === fs || dst.outgoing.state === "open"))
+          if (dstHandle && (dst === fs2 || dst.outgoing.state === "open"))
             dst.close(dstHandle, cbfinal);
         } else {
           cb(err);
@@ -14828,7 +15062,7 @@ var require_SFTP = __commonJS({
           tryStat(null, { size: fileSize });
         function tryStat(err2, attrs) {
           if (err2) {
-            if (src !== fs) {
+            if (src !== fs2) {
               src.stat(srcPath, (err_, attrs_) => {
                 if (err_)
                   return onerror(err2);
@@ -15611,12 +15845,12 @@ var require_SFTP = __commonJS({
       [REQUEST.LSTAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed LSTAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received LSTAT (id:${reqID})`);
-        if (!sftp.emit("LSTAT", reqID, path)) {
+        if (!sftp.emit("LSTAT", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15635,13 +15869,13 @@ var require_SFTP = __commonJS({
       [REQUEST.SETSTAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         const attrs = readAttrs(sftp._biOpt);
         bufferParser.clear();
         if (attrs === void 0)
           return doFatalSFTPError(sftp, "Malformed SETSTAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received SETSTAT (id:${reqID})`);
-        if (!sftp.emit("SETSTAT", reqID, path, attrs)) {
+        if (!sftp.emit("SETSTAT", reqID, path2, attrs)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15663,12 +15897,12 @@ var require_SFTP = __commonJS({
       [REQUEST.OPENDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed OPENDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received OPENDIR (id:${reqID})`);
-        if (!sftp.emit("OPENDIR", reqID, path)) {
+        if (!sftp.emit("OPENDIR", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15687,63 +15921,63 @@ var require_SFTP = __commonJS({
       [REQUEST.REMOVE]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed REMOVE packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received REMOVE (id:${reqID})`);
-        if (!sftp.emit("REMOVE", reqID, path)) {
+        if (!sftp.emit("REMOVE", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.MKDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         const attrs = readAttrs(sftp._biOpt);
         bufferParser.clear();
         if (attrs === void 0)
           return doFatalSFTPError(sftp, "Malformed MKDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received MKDIR (id:${reqID})`);
-        if (!sftp.emit("MKDIR", reqID, path, attrs)) {
+        if (!sftp.emit("MKDIR", reqID, path2, attrs)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.RMDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed RMDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received RMDIR (id:${reqID})`);
-        if (!sftp.emit("RMDIR", reqID, path)) {
+        if (!sftp.emit("RMDIR", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.REALPATH]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed REALPATH packet");
         sftp._debug && sftp._debug(
           `SFTP: Inbound: Received REALPATH (id:${reqID})`
         );
-        if (!sftp.emit("REALPATH", reqID, path)) {
+        if (!sftp.emit("REALPATH", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.STAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed STAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received STAT (id:${reqID})`);
-        if (!sftp.emit("STAT", reqID, path)) {
+        if (!sftp.emit("STAT", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15763,14 +15997,14 @@ var require_SFTP = __commonJS({
       [REQUEST.READLINK]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path = bufferParser.readString(true);
+        const path2 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path === void 0)
+        if (path2 === void 0)
           return doFatalSFTPError(sftp, "Malformed READLINK packet");
         sftp._debug && sftp._debug(
           `SFTP: Inbound: Received READLINK (id:${reqID})`
         );
-        if (!sftp.emit("READLINK", reqID, path)) {
+        if (!sftp.emit("READLINK", reqID, path2)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15841,7 +16075,7 @@ var require_SFTP = __commonJS({
     function roundUpToMultipleOf8(n) {
       return n + 7 & ~7;
     }
-    function ReadStream(sftp, path, options) {
+    function ReadStream(sftp, path2, options) {
       if (options === void 0)
         options = {};
       else if (typeof options === "string")
@@ -15855,7 +16089,7 @@ var require_SFTP = __commonJS({
       options.emitClose = false;
       options.autoDestroy = false;
       ReadableStream.call(this, options);
-      this.path = path;
+      this.path = path2;
       this.flags = options.flags === void 0 ? "r" : options.flags;
       this.mode = options.mode === void 0 ? 438 : options.mode;
       this.start = options.start;
@@ -15986,7 +16220,7 @@ var require_SFTP = __commonJS({
       },
       configurable: true
     });
-    function WriteStream(sftp, path, options) {
+    function WriteStream(sftp, path2, options) {
       if (options === void 0)
         options = {};
       else if (typeof options === "string")
@@ -15998,7 +16232,7 @@ var require_SFTP = __commonJS({
       options.emitClose = false;
       options.autoDestroy = false;
       WritableStream.call(this, options);
-      this.path = path;
+      this.path = path2;
       this.flags = options.flags === void 0 ? "w" : options.flags;
       this.mode = options.mode === void 0 ? 438 : options.mode;
       this.start = options.start;
@@ -20202,21 +20436,217 @@ var require_lib2 = __commonJS({
   }
 });
 
+// lib/hostkey.js
+var require_hostkey = __commonJS({
+  "lib/hostkey.js"(exports2, module2) {
+    var crypto = require("crypto");
+    var fs2 = require("fs");
+    var os = require("os");
+    var path2 = require("path");
+    function algorithmOf(keyBuf) {
+      if (!keyBuf || keyBuf.length < 4) return "";
+      const len = keyBuf.readUInt32BE(0);
+      if (len <= 0 || 4 + len > keyBuf.length) return "";
+      return keyBuf.toString("utf8", 4, 4 + len);
+    }
+    function fingerprintOf(keyBuf) {
+      const digest = crypto.createHash("sha256").update(keyBuf).digest("base64").replace(/=+$/, "");
+      return "SHA256:" + digest;
+    }
+    function hostString(host, port) {
+      const p = Number(port);
+      if (!p || p === 22) return host;
+      return `[${host}]:${p}`;
+    }
+    function parseKnownHosts(content) {
+      const entries = [];
+      if (typeof content !== "string") return entries;
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const tokens = line.split(/\s+/);
+        let marker = null;
+        if (tokens[0].startsWith("@")) {
+          marker = tokens.shift();
+        }
+        if (tokens.length < 3) continue;
+        const hosts = tokens[0].split(",").filter(Boolean);
+        const keyType = tokens[1];
+        const keyData = Buffer.from(tokens[2], "base64");
+        if (!hosts.length || !keyType || !keyData.length) continue;
+        entries.push({ hosts, marker, keyType, keyData });
+      }
+      return entries;
+    }
+    function wildcardToRegExp(pattern) {
+      let src = "";
+      for (const ch of pattern) {
+        if (ch === "*") src += ".*";
+        else if (ch === "?") src += ".";
+        else src += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+      return new RegExp("^" + src + "$");
+    }
+    function hashedHostMatches(pattern, target) {
+      const parts = pattern.split("|");
+      if (parts.length < 4 || parts[1] !== "1") return false;
+      const salt = Buffer.from(parts[2], "base64");
+      const expected = Buffer.from(parts[3], "base64");
+      if (!salt.length || expected.length !== 20) return false;
+      const actual = crypto.createHmac("sha1", salt).update(target).digest();
+      return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+    }
+    function hostPatternMatches(pattern, target) {
+      if (pattern.startsWith("|")) return hashedHostMatches(pattern, target);
+      const lowerPattern = pattern.toLowerCase();
+      const lowerTarget = target.toLowerCase();
+      if (!/[*?]/.test(lowerPattern)) return lowerPattern === lowerTarget;
+      return wildcardToRegExp(lowerPattern).test(lowerTarget);
+    }
+    function entryMatchesHost(entry, target) {
+      let matched = false;
+      for (const pattern of entry.hosts) {
+        if (pattern.startsWith("!")) {
+          if (hostPatternMatches(pattern.slice(1), target)) return false;
+        } else if (hostPatternMatches(pattern, target)) {
+          matched = true;
+        }
+      }
+      return matched;
+    }
+    function normalizeFingerprint(fp) {
+      if (typeof fp !== "string") return "";
+      let s = fp.trim();
+      if (/^sha256:/i.test(s)) s = s.slice(7);
+      return s.replace(/=+$/, "");
+    }
+    function loadKnownHosts(knownHostsPath) {
+      if (!knownHostsPath) return [];
+      try {
+        return parseKnownHosts(fs2.readFileSync(knownHostsPath, "utf8"));
+      } catch (err) {
+        return [];
+      }
+    }
+    function createHostVerifier({ fingerprint, insecure, knownHostsPath, host, port } = {}) {
+      const pinned = typeof fingerprint === "string" && fingerprint.trim().length > 0 ? fingerprint.trim() : null;
+      const expectedNorm = pinned ? normalizeFingerprint(pinned) : null;
+      const target = hostString(host, port);
+      const khPath = knownHostsPath || path2.join(os.homedir(), ".ssh", "known_hosts");
+      let entries = null;
+      const state = { algorithm: null, fingerprint: null, trust: null, reason: null };
+      function hostVerifier(keyBuf) {
+        const algorithm = algorithmOf(keyBuf);
+        const actual = fingerprintOf(keyBuf);
+        state.algorithm = algorithm;
+        state.fingerprint = actual;
+        state.trust = "unknown";
+        state.reason = null;
+        if (expectedNorm !== null) {
+          if (normalizeFingerprint(actual) === expectedNorm) {
+            state.trust = "pinned";
+            return true;
+          }
+          state.reason = `\u4E0E --ssh fingerprint \u4E0D\u5339\u914D\uFF08\u671F\u671B ${pinned}\uFF09`;
+          return false;
+        }
+        if (insecure) {
+          state.trust = "insecure";
+          return true;
+        }
+        if (entries === null) entries = loadKnownHosts(khPath);
+        const matchTarget = target.toLowerCase();
+        const revoked = entries.some(
+          (e) => e.marker === "@revoked" && e.keyType === algorithm && entryMatchesHost(e, matchTarget) && e.keyData.equals(keyBuf)
+        );
+        if (revoked) {
+          state.reason = `\u4E3B\u673A\u5BC6\u94A5\u5DF2\u88AB\u540A\u9500\uFF08known_hosts \u4E2D ${target} \u6807\u8BB0\u4E86 @revoked\uFF09`;
+          return false;
+        }
+        const records = entries.filter((e) => e.marker === null && entryMatchesHost(e, matchTarget));
+        const sameType = records.filter((e) => e.keyType === algorithm);
+        if (sameType.length > 0) {
+          if (sameType.some((e) => e.keyData.equals(keyBuf))) {
+            state.trust = "known";
+            return true;
+          }
+          state.reason = `\u4E0E known_hosts \u4E2D ${target} \u7684 ${algorithm} \u8BB0\u5F55\u4E0D\u4E00\u81F4`;
+          return false;
+        }
+        state.trust = records.length > 0 ? "other-type" : "unknown";
+        return true;
+      }
+      function result() {
+        return {
+          algorithm: state.algorithm,
+          fingerprint: state.fingerprint,
+          trust: state.trust,
+          reason: state.reason
+        };
+      }
+      return { hostVerifier, result };
+    }
+    module2.exports = { fingerprintOf, algorithmOf, hostString, parseKnownHosts, createHostVerifier };
+  }
+});
+
 // lib/ssh.js
 var require_ssh = __commonJS({
   "lib/ssh.js"(exports2, module2) {
-    var fs = require("fs");
+    var fs2 = require("fs");
+    var os = require("os");
+    var path2 = require("path");
+    var { StringDecoder } = require("string_decoder");
     var { Client } = require_lib2();
+    var { createHostVerifier } = require_hostkey();
+    var HOSTKEY_VERIFIER = Symbol("hostkeyVerifier");
+    function expandHomePath(p) {
+      if (p === "~") return os.homedir();
+      if (p.startsWith("~/")) return path2.join(os.homedir(), p.slice(2));
+      if (process.platform === "win32" && p.startsWith("~\\")) {
+        return path2.join(os.homedir(), p.slice(2));
+      }
+      if (p.startsWith("~")) {
+        throw new Error(`\u4E0D\u652F\u6301 ~\u7528\u6237\u540D \u5F62\u5F0F\u7684\u8DEF\u5F84\uFF0C\u8BF7\u7528\u7EDD\u5BF9\u8DEF\u5F84: ${p}`);
+      }
+      return p;
+    }
     function materializeConfig(config) {
       const out = { ...config };
       if (out._privateKeyPath) {
+        const keyPath = expandHomePath(out._privateKeyPath);
         try {
-          out.privateKey = fs.readFileSync(out._privateKeyPath);
+          out.privateKey = fs2.readFileSync(keyPath);
         } catch (e) {
-          throw new Error(`\u8BFB\u53D6\u79C1\u94A5\u5931\u8D25: ${out._privateKeyPath} (${e.message})`);
+          throw new Error(`\u8BFB\u53D6\u79C1\u94A5\u5931\u8D25: ${keyPath} (${e.message})`);
         }
         delete out._privateKeyPath;
       }
+      const hostKey = out._hostKey || {
+        fingerprint: null,
+        insecure: false,
+        knownHostsPath: void 0
+      };
+      const knownHostsPath = hostKey.knownHostsPath ? expandHomePath(hostKey.knownHostsPath) : hostKey.knownHostsPath;
+      const verifier = createHostVerifier({
+        fingerprint: hostKey.fingerprint,
+        insecure: hostKey.insecure,
+        knownHostsPath,
+        host: out.host,
+        port: out.port
+      });
+      let rejected = false;
+      const rawVerifier = verifier.hostVerifier;
+      out.hostVerifier = (keyBuf) => {
+        const ok = rawVerifier(keyBuf);
+        if (!ok) rejected = true;
+        return ok;
+      };
+      delete out._hostKey;
+      Object.defineProperty(out, HOSTKEY_VERIFIER, {
+        value: { verifier, wasRejected: () => rejected },
+        enumerable: false
+      });
       return out;
     }
     function connect(config) {
@@ -20228,12 +20658,77 @@ var require_ssh = __commonJS({
           reject(e);
           return;
         }
+        const meta = connConfig[HOSTKEY_VERIFIER];
         const conn = new Client();
-        conn.on("ready", () => resolve(conn));
-        conn.on("error", (err) => reject(err));
+        let settled = false;
+        const onPreHandshakeClose = () => {
+          if (settled) return;
+          settleReject(new Error("SSH \u8FDE\u63A5\u5728\u63E1\u624B\u5B8C\u6210\u524D\u65AD\u5F00"));
+        };
+        const settleResolve = (value) => {
+          if (settled) return;
+          settled = true;
+          conn.removeListener("close", onPreHandshakeClose);
+          conn.removeListener("end", onPreHandshakeClose);
+          resolve(value);
+        };
+        const settleReject = (err) => {
+          if (settled) return;
+          settled = true;
+          conn.removeListener("close", onPreHandshakeClose);
+          conn.removeListener("end", onPreHandshakeClose);
+          reject(err);
+        };
+        conn.on("close", onPreHandshakeClose);
+        conn.on("end", onPreHandshakeClose);
+        conn.on("ready", () => {
+          if (settled) return;
+          const res = meta.verifier.result();
+          config.hostKey = {
+            algorithm: res.algorithm,
+            fingerprint: res.fingerprint,
+            trust: res.trust
+          };
+          if (res.trust === "other-type" || res.trust === "unknown") {
+            process.stderr.write(
+              JSON.stringify({
+                warning: "\u4E3B\u673A\u5BC6\u94A5\u672A\u8BB0\u5F55\u5728 known_hosts",
+                host: connConfig.host,
+                algorithm: res.algorithm,
+                fingerprint: res.fingerprint
+              }) + "\n"
+            );
+          } else if (res.trust === "insecure") {
+            process.stderr.write(
+              JSON.stringify({
+                warning: "\u5DF2\u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C\uFF08--insecure\uFF09",
+                host: connConfig.host,
+                algorithm: res.algorithm,
+                fingerprint: res.fingerprint
+              }) + "\n"
+            );
+          }
+          settleResolve(conn);
+        });
+        conn.on("error", (err) => {
+          if (settled) return;
+          if (meta.wasRejected()) {
+            const res = meta.verifier.result();
+            settleReject(
+              new Error(
+                `\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C\u5931\u8D25: ${res.reason}\uFF08\u7B97\u6CD5 ${res.algorithm}\uFF0C\u5B9E\u9645\u6307\u7EB9 ${res.fingerprint}\uFF09`
+              )
+            );
+            conn.destroy();
+            return;
+          }
+          settleReject(err);
+        });
         conn.on("keyboard-interactive", (name, instructions, lang, prompts, finish) => {
+          if (settled) return;
           if (!connConfig.password) {
-            reject(new Error("\u670D\u52A1\u5668\u8981\u6C42 keyboard-interactive \u8BA4\u8BC1\uFF0C\u4F46\u672A\u63D0\u4F9B\u5BC6\u7801"));
+            settleReject(new Error("\u670D\u52A1\u5668\u8981\u6C42 keyboard-interactive \u8BA4\u8BC1\uFF0C\u4F46\u672A\u63D0\u4F9B\u5BC6\u7801"));
+            conn.end();
             return;
           }
           finish([connConfig.password]);
@@ -20241,56 +20736,151 @@ var require_ssh = __commonJS({
         try {
           conn.connect(connConfig);
         } catch (e) {
-          reject(e);
+          settleReject(e);
         }
       });
     }
     async function withConnection(config, fn) {
       const conn = await connect(config);
-      try {
-        return await fn(conn);
-      } finally {
-        conn.end();
-      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          conn.removeListener("error", onError);
+          conn.removeListener("close", onClose);
+        };
+        const fail = (message) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          conn.destroy();
+          reject(new Error(`SSH \u8FDE\u63A5\u5728\u64CD\u4F5C\u671F\u95F4\u65AD\u5F00: ${message}`));
+        };
+        const onError = (err) => {
+          fail(err && err.message ? err.message : String(err));
+        };
+        const onClose = () => {
+          fail("\u8FDE\u63A5\u5DF2\u5173\u95ED");
+        };
+        conn.on("error", onError);
+        conn.on("close", onClose);
+        Promise.resolve().then(() => fn(conn)).then(
+          (value) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            conn.end();
+            resolve(value);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            conn.end();
+            reject(err);
+          }
+        );
+      });
     }
+    var DEFAULT_MAX_BUFFER = 10485760;
     function exec(conn, command, opts = {}) {
       return new Promise((resolve, reject) => {
         const execOpts = {};
         if (opts.pty) execOpts.pty = true;
         if (opts.env) execOpts.env = opts.env;
         const timeoutMs = parseInt(opts.timeout || "0", 10);
+        const maxBuffer = typeof opts.maxBuffer === "number" && Number.isFinite(opts.maxBuffer) && opts.maxBuffer > 0 ? Math.floor(opts.maxBuffer) : DEFAULT_MAX_BUFFER;
+        const useStdin = !!opts.stdin;
         const onReady = (err, stream) => {
           if (err) {
             reject(err);
             return;
           }
-          let stdout = "";
-          let stderr = "";
           let settled = false;
+          let truncated = false;
           let timer = null;
+          let stdinReleased = false;
+          const releaseStdin = () => {
+            if (!useStdin || stdinReleased) return;
+            stdinReleased = true;
+            process.stdin.destroy();
+          };
+          const onStreamError = (e) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            releaseStdin();
+            reject(e);
+          };
+          const makeSink = (target) => {
+            const decoder = new StringDecoder("utf8");
+            let text = "";
+            let bytes = 0;
+            let dropping = false;
+            let ended = false;
+            target.on("data", (chunk) => {
+              if (dropping) return;
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              const remaining = maxBuffer - bytes;
+              if (buf.length > remaining) {
+                if (remaining > 0) {
+                  text += decoder.write(buf.subarray(0, remaining));
+                  bytes += remaining;
+                }
+                dropping = true;
+                truncated = true;
+                return;
+              }
+              bytes += buf.length;
+              text += decoder.write(buf);
+            });
+            target.on("end", () => {
+              if (ended) return;
+              ended = true;
+              text += decoder.end();
+            });
+            target.on("error", onStreamError);
+            return {
+              finish() {
+                if (!ended) {
+                  ended = true;
+                  text += decoder.end();
+                }
+                return text;
+              }
+            };
+          };
+          const stdoutSink = makeSink(stream);
+          const stderrSink = makeSink(stream.stderr);
           if (timeoutMs > 0) {
             timer = setTimeout(() => {
               if (settled) return;
               settled = true;
               stream.close();
+              releaseStdin();
               reject(new Error(`\u547D\u4EE4\u6267\u884C\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
             }, timeoutMs);
           }
-          stream.on("data", (d) => {
-            stdout += d.toString();
-          });
-          stream.stderr.on("data", (d) => {
-            stderr += d.toString();
-          });
+          if (useStdin) process.stdin.pipe(stream);
+          else stream.end();
           stream.on("close", (code, signal) => {
+            const stdout = stdoutSink.finish();
+            const stderr = stderrSink.finish();
+            if (timer) clearTimeout(timer);
+            releaseStdin();
             if (settled) return;
             settled = true;
-            if (timer) clearTimeout(timer);
-            resolve({ stdout, stderr, code: code === void 0 ? null : code, signal: signal || null });
+            resolve({
+              stdout,
+              stderr,
+              code: code === void 0 ? null : code,
+              signal: signal || null,
+              truncated
+            });
           });
         };
         if (opts.cwd) {
-          const wrapped = `cd ${shellQuote(opts.cwd)} && ${command}`;
+          const wrapped = `cd ${shellQuote(opts.cwd)} || exit $?
+${command}`;
           conn.exec(wrapped, execOpts, onReady);
         } else {
           conn.exec(command, execOpts, onReady);
@@ -20308,56 +20898,15 @@ var require_ssh = __commonJS({
         });
       });
     }
-    module2.exports = { connect, withConnection, exec, sftp, shellQuote, materializeConfig };
-  }
-});
-
-// lib/env.js
-var require_env = __commonJS({
-  "lib/env.js"(exports2, module2) {
-    function parseKv(str) {
-      const out = {};
-      if (!str) return out;
-      str.split(",").forEach((pair) => {
-        const idx = pair.indexOf(":");
-        if (idx <= 0) return;
-        const key = pair.slice(0, idx).trim();
-        const value = pair.slice(idx + 1);
-        if (key) out[key] = value;
-      });
-      return out;
-    }
-    function resolveSshConfig(options) {
-      const fromArg = parseKv(options.ssh);
-      const host = fromArg.host || process.env.SSH_HOST;
-      const username = fromArg.user || fromArg.username || process.env.SSH_USER || process.env.SSH_USERNAME;
-      const port = parseInt(fromArg.port || process.env.SSH_PORT || "22", 10);
-      const password = fromArg.password || process.env.SSH_PASSWORD;
-      const privateKeyPath = fromArg.privatekey || fromArg.key || process.env.SSH_KEY;
-      const passphrase = fromArg.passphrase || process.env.SSH_PASSPHRASE;
-      const config = {
-        host,
-        port,
-        username,
-        readyTimeout: parseInt(fromArg.timeout || process.env.SSH_TIMEOUT || "20000", 10)
-      };
-      if (password) config.password = password;
-      if (privateKeyPath) config._privateKeyPath = privateKeyPath;
-      if (passphrase) config.passphrase = passphrase;
-      if (fromArg.trykeyboardinteractive || options.trykeyboardinteractive) {
-        config.tryKeyboard = true;
-      }
-      return config;
-    }
-    function validateSshConfig(config) {
-      if (!config.host) return "\u7F3A\u5C11 SSH \u4E3B\u673A\u5730\u5740\uFF0C\u8BF7\u63D0\u4F9B --ssh host:<\u5730\u5740>";
-      if (!config.username) return "\u7F3A\u5C11 SSH \u7528\u6237\u540D\uFF0C\u8BF7\u63D0\u4F9B --ssh user:<\u7528\u6237>";
-      if (!config.password && !config._privateKeyPath) {
-        return "\u7F3A\u5C11\u8BA4\u8BC1\u4FE1\u606F\uFF0C\u8BF7\u63D0\u4F9B --ssh password:<\u5BC6\u7801> \u6216 --ssh key:<\u79C1\u94A5\u8DEF\u5F84>";
-      }
-      return null;
-    }
-    module2.exports = { parseKv, resolveSshConfig, validateSshConfig };
+    module2.exports = {
+      connect,
+      withConnection,
+      exec,
+      sftp,
+      shellQuote,
+      materializeConfig,
+      expandHomePath
+    };
   }
 });
 
@@ -20367,10 +20916,52 @@ var require_exec = __commonJS({
     var { withConnection, exec } = require_ssh();
     var { resolveSshConfig, validateSshConfig } = require_env();
     var { handleError: handleError2 } = require_errors();
+    function parseMaxBuffer(raw) {
+      if (raw === void 0) return { value: void 0 };
+      const s = String(raw);
+      if (!/^[0-9]+$/.test(s)) {
+        return { error: `--max-buffer \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A\u5927\u4E8E 0 \u7684\u5B57\u8282\u6570\uFF09` };
+      }
+      const n = Number(s);
+      if (!Number.isSafeInteger(n) || n < 1) {
+        return { error: `--max-buffer \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A\u5927\u4E8E 0 \u7684\u5B57\u8282\u6570\uFF09` };
+      }
+      return { value: n };
+    }
+    function parseTimeout(raw) {
+      if (raw === void 0) return { value: void 0 };
+      const s = String(raw);
+      if (!/^[0-9]+$/.test(s)) {
+        return { error: `--timeout \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A\u5927\u4E8E 0 \u7684\u6BEB\u79D2\u6570\uFF09` };
+      }
+      const n = Number(s);
+      if (!Number.isSafeInteger(n) || n < 1) {
+        return { error: `--timeout \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A\u5927\u4E8E 0 \u7684\u6BEB\u79D2\u6570\uFF09` };
+      }
+      return { value: n };
+    }
     async function cmdExec2(args, options) {
       const command = args[0];
       if (!command) {
         handleError2(new Error("\u7F3A\u5C11\u8981\u6267\u884C\u7684\u547D\u4EE4"), "exec \u9700\u8981\u547D\u4EE4\u53C2\u6570", 2);
+        return;
+      }
+      const parsedMaxBuffer = parseMaxBuffer(options["max-buffer"]);
+      if (parsedMaxBuffer.error) {
+        handleError2(new Error(parsedMaxBuffer.error), "exec \u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+      const parsedTimeout = parseTimeout(options.timeout);
+      if (parsedTimeout.error) {
+        handleError2(new Error(parsedTimeout.error), "exec \u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+      if (options.stdin && process.stdin.isTTY) {
+        handleError2(
+          new Error("--stdin \u9700\u8981\u91CD\u5B9A\u5411\u8F93\u5165\uFF0C\u4F8B\u5982 < \u672C\u5730\u6587\u4EF6 \u6216\u7BA1\u9053"),
+          "exec \u53C2\u6570\u9519\u8BEF",
+          2
+        );
         return;
       }
       const config = resolveSshConfig(options);
@@ -20385,29 +20976,29 @@ var require_exec = __commonJS({
           (conn) => exec(conn, command, {
             cwd: options.cwd,
             pty: !!options.pty,
-            timeout: options.timeout
+            timeout: parsedTimeout.value,
+            stdin: !!options.stdin,
+            maxBuffer: parsedMaxBuffer.value
           })
         );
-        console.log(
-          JSON.stringify(
-            {
-              command,
-              host: config.host,
-              stdout: result.stdout,
-              stderr: result.stderr,
-              code: result.code,
-              signal: result.signal
-            },
-            null,
-            2
-          )
-        );
-        if (result.code !== 0) process.exit(result.code === null ? 1 : result.code);
+        const payload = {
+          command,
+          host: config.host,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          code: result.code,
+          signal: result.signal,
+          truncated: result.truncated,
+          hostKey: config.hostKey || null
+        };
+        const exitCode = result.code === 0 ? 0 : result.code === null ? 1 : result.code;
+        process.stdout.write(JSON.stringify(payload, null, 2) + "\n", () => process.exit(exitCode));
       } catch (e) {
         handleError2(e, "\u6267\u884C\u8FDC\u7A0B\u547D\u4EE4\u5931\u8D25");
+        return;
       }
     }
-    module2.exports = { cmdExec: cmdExec2 };
+    module2.exports = { cmdExec: cmdExec2, parseMaxBuffer, parseTimeout };
   }
 });
 
@@ -20417,10 +21008,21 @@ var require_shell = __commonJS({
     var { withConnection, exec } = require_ssh();
     var { resolveSshConfig, validateSshConfig } = require_env();
     var { handleError: handleError2 } = require_errors();
+    var { parseMaxBuffer, parseTimeout } = require_exec();
     async function cmdShell2(args, options) {
       const commands = args.filter((a) => a && a.trim());
       if (commands.length === 0) {
         handleError2(new Error("\u7F3A\u5C11\u8981\u6267\u884C\u7684\u547D\u4EE4"), "shell \u9700\u8981\u81F3\u5C11\u4E00\u6761\u547D\u4EE4", 2);
+        return;
+      }
+      const parsedMaxBuffer = parseMaxBuffer(options["max-buffer"]);
+      if (parsedMaxBuffer.error) {
+        handleError2(new Error(parsedMaxBuffer.error), "shell \u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+      const parsedTimeout = parseTimeout(options.timeout);
+      if (parsedTimeout.error) {
+        handleError2(new Error(parsedTimeout.error), "shell \u53C2\u6570\u9519\u8BEF", 2);
         return;
       }
       const config = resolveSshConfig(options);
@@ -20437,29 +21039,33 @@ var require_shell = __commonJS({
             const r = await exec(conn, command, {
               cwd: options.cwd,
               pty: !!options.pty,
-              timeout: options.timeout
+              timeout: parsedTimeout.value,
+              maxBuffer: parsedMaxBuffer.value
             });
             out.push({
               command,
               stdout: r.stdout,
               stderr: r.stderr,
-              code: r.code
+              code: r.code,
+              signal: r.signal,
+              truncated: r.truncated
             });
             if (r.code !== 0 && !keepGoing) break;
           }
           return out;
         });
-        console.log(
-          JSON.stringify(
-            { host: config.host, total: commands.length, results },
-            null,
-            2
-          )
-        );
+        const payload = {
+          host: config.host,
+          total: commands.length,
+          results,
+          hostKey: config.hostKey || null
+        };
         const failed = results.find((r) => r.code !== 0);
-        if (failed) process.exit(failed.code === null ? 1 : failed.code);
+        const exitCode = failed ? failed.code === null ? 1 : failed.code : 0;
+        process.stdout.write(JSON.stringify(payload, null, 2) + "\n", () => process.exit(exitCode));
       } catch (e) {
         handleError2(e, "\u6267\u884C\u8FDC\u7A0B\u547D\u4EE4\u5931\u8D25");
+        return;
       }
     }
     module2.exports = { cmdShell: cmdShell2 };
@@ -20469,93 +21075,198 @@ var require_shell = __commonJS({
 // lib/cmd/sftp.js
 var require_sftp = __commonJS({
   "lib/cmd/sftp.js"(exports2, module2) {
-    var fs = require("fs");
+    var fs2 = require("fs");
     var os = require("os");
-    var path = require("path");
+    var path2 = require("path");
     var { withConnection, sftp } = require_ssh();
     var { resolveSshConfig, validateSshConfig } = require_env();
     var { handleError: handleError2 } = require_errors();
+    var DEFAULT_CONCURRENCY = 4;
+    var MAX_CONCURRENCY = 64;
+    function parseConcurrency(raw) {
+      if (raw === void 0) return { value: DEFAULT_CONCURRENCY };
+      const s = String(raw);
+      if (!/^[0-9]+$/.test(s)) {
+        return { error: `--concurrency \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A 1-64 \u7684\u6574\u6570\uFF09` };
+      }
+      const n = Number(s);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_CONCURRENCY) {
+        return { error: `--concurrency \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A 1-64 \u7684\u6574\u6570\uFF09` };
+      }
+      return { value: n };
+    }
+    function localFileMode(st) {
+      if (process.platform === "win32") return 420;
+      return st.mode & 511;
+    }
+    function normalizeSftpError(err) {
+      const message = err && err.message !== void 0 ? String(err.message) : String(err);
+      if (/subsystem/i.test(message)) {
+        return new Error(`\u8FDC\u7AEF SFTP \u5B50\u7CFB\u7EDF\u4E0D\u53EF\u7528: ${message}`);
+      }
+      return err;
+    }
     function normalizeRemotePath(p) {
       if (!p || process.platform !== "win32" || !process.env.MSYSTEM) return p;
       const win = p.replace(/\//g, "\\");
       const lower = win.toLowerCase();
-      const tmpRoot = path.win32.normalize(os.tmpdir());
+      const tmpRoot = path2.win32.normalize(os.tmpdir());
       const tmpLower = tmpRoot.toLowerCase();
       if (lower === tmpLower) return "/tmp";
       if (lower.startsWith(`${tmpLower}\\`)) {
         return `/tmp/${win.slice(tmpRoot.length + 1).replace(/\\/g, "/")}`;
       }
       if (process.env.EXEPATH) {
-        const exeRoot = path.win32.normalize(path.win32.dirname(process.env.EXEPATH));
-        const rootLower = exeRoot.toLowerCase();
-        if (lower === rootLower) return "/";
-        if (lower.startsWith(`${rootLower}\\`)) {
-          return `/${win.slice(exeRoot.length + 1).replace(/\\/g, "/")}`;
+        const raw = path2.win32.normalize(process.env.EXEPATH).replace(/\\+$/, "");
+        const root = path2.win32.basename(raw).toLowerCase() === "bin" ? path2.win32.dirname(raw) : raw;
+        if (root && path2.win32.isAbsolute(root)) {
+          const rootLower = root.toLowerCase();
+          if (lower === rootLower) return "/";
+          if (lower.startsWith(`${rootLower}\\`)) {
+            return `/${win.slice(root.length + 1).replace(/\\/g, "/")}`;
+          }
         }
       }
       return p;
     }
-    async function putPath(sftp2, local, remote) {
-      const stat = fs.statSync(local);
+    async function putPath(sftp2, local, remote, concurrency = DEFAULT_CONCURRENCY) {
+      const stat = fs2.statSync(local);
       if (stat.isDirectory()) {
         const files = [];
+        const skipped = [];
+        const visited = /* @__PURE__ */ new Set();
         let bytes = 0;
         const walk = async (srcDir, dstDir) => {
+          let real;
+          try {
+            real = fs2.realpathSync(srcDir);
+          } catch (err) {
+            if (isMissingPathError(err)) {
+              skipped.push({ path: srcDir, reason: "dangling-symlink" });
+              return;
+            }
+            throw err;
+          }
+          if (visited.has(real)) {
+            skipped.push({ path: srcDir, reason: "symlink-loop" });
+            return;
+          }
+          visited.add(real);
           await ensureDir(sftp2, dstDir);
-          for (const entry of fs.readdirSync(srcDir)) {
-            const src = path.join(srcDir, entry);
-            const dst = path.posix.join(dstDir, entry);
-            const s = fs.statSync(src);
+          for (const entry of fs2.readdirSync(srcDir)) {
+            const src = path2.join(srcDir, entry);
+            const dst = path2.posix.join(dstDir, entry);
+            let s;
+            try {
+              s = fs2.statSync(src);
+            } catch (err) {
+              if (isMissingPathError(err)) {
+                skipped.push({ path: src, reason: "dangling-symlink" });
+                continue;
+              }
+              throw err;
+            }
             if (s.isDirectory()) {
               await walk(src, dst);
-            } else {
-              await fastPut(sftp2, src, dst);
+            } else if (s.isFile()) {
+              const mode2 = localFileMode(s);
+              await fastPut(sftp2, src, dst, { concurrency, mode: mode2 });
+              await chmodRemote(sftp2, dst, mode2);
               files.push(dst);
               bytes += s.size;
+            } else {
+              skipped.push({ path: src, reason: "special-file" });
             }
           }
         };
         await walk(local, remote);
-        return { files, bytes };
+        return { files, bytes, skipped };
+      }
+      if (!stat.isFile()) {
+        throw new Error(`\u4E0D\u662F\u5E38\u89C4\u6587\u4EF6\u6216\u76EE\u5F55: ${local}`);
       }
       const target = await resolvePutTarget(sftp2, local, remote);
-      const parent = path.posix.dirname(target);
+      const parent = path2.posix.dirname(target);
       if (parent && parent !== ".") await ensureDir(sftp2, parent);
-      await fastPut(sftp2, local, target);
-      return { files: [target], bytes: stat.size };
+      const mode = localFileMode(stat);
+      await fastPut(sftp2, local, target, { concurrency, mode });
+      await chmodRemote(sftp2, target, mode);
+      return { files: [target], bytes: stat.size, skipped: [] };
     }
     async function resolvePutTarget(sftp2, local, remote) {
-      const name = path.basename(local);
-      if (remote.endsWith("/")) return path.posix.join(remote, name);
+      const name = path2.basename(local);
+      if (remote.endsWith("/")) return path2.posix.join(remote, name);
       try {
         const st = await statRemote(sftp2, remote);
-        if (st.isDirectory()) return path.posix.join(remote, name);
+        if (st.isDirectory()) return path2.posix.join(remote, name);
       } catch (e) {
         if (e.code !== 2) throw e;
       }
       return remote;
     }
-    function fastPut(sftp2, local, remote) {
+    function fastPut(sftp2, local, remote, opts) {
       return new Promise((resolve, reject) => {
-        sftp2.fastPut(local, remote, (err) => err ? reject(err) : resolve());
+        sftp2.fastPut(local, remote, opts, (err) => err ? reject(err) : resolve());
       });
     }
-    function fastGet(sftp2, remote, local) {
+    function fastGet(sftp2, remote, local, opts) {
       return new Promise((resolve, reject) => {
-        sftp2.fastGet(remote, local, (err) => err ? reject(err) : resolve());
+        sftp2.fastGet(remote, local, opts, (err) => err ? reject(err) : resolve());
       });
+    }
+    function mkdirRemote(sftp2, dir) {
+      return new Promise((resolve, reject) => {
+        sftp2.mkdir(dir, (err) => err ? reject(err) : resolve());
+      });
+    }
+    function chmodRemote(sftp2, target, mode) {
+      return new Promise((resolve, reject) => {
+        sftp2.chmod(target, mode, (err) => err ? reject(err) : resolve());
+      });
+    }
+    function isMissingPathError(err) {
+      return !!err && (err.code === "ENOENT" || err.code === "ENOTDIR");
+    }
+    function isDirectoryAttr(st) {
+      return !!(st && typeof st.isDirectory === "function" && st.isDirectory());
     }
     async function ensureDir(sftp2, dir) {
       const parts = dir.split("/").filter(Boolean);
+      if (parts.length === 0) return;
+      const levels = [];
       let cur = dir.startsWith("/") ? "" : ".";
       for (const p of parts) {
         cur = `${cur}/${p}`;
-        await new Promise((resolve, reject) => {
-          sftp2.mkdir(cur, (err) => {
-            if (err && err.code !== 4) reject(err);
-            else resolve();
-          });
-        });
+        levels.push(cur);
+      }
+      let existingIndex = -1;
+      for (let i = levels.length - 1; i >= 0; i--) {
+        let st;
+        try {
+          st = await statRemote(sftp2, levels[i]);
+        } catch (e) {
+          if (e && (e.code === 2 || e.code === 4)) continue;
+          throw e;
+        }
+        if (!isDirectoryAttr(st)) {
+          throw new Error(`\u8FDC\u7A0B\u8DEF\u5F84\u5DF2\u5B58\u5728\u4F46\u4E0D\u662F\u76EE\u5F55: ${levels[i]}`);
+        }
+        existingIndex = i;
+        break;
+      }
+      for (let i = existingIndex + 1; i < levels.length; i++) {
+        const target = levels[i];
+        try {
+          await mkdirRemote(sftp2, target);
+        } catch (mkdirErr) {
+          let st;
+          try {
+            st = await statRemote(sftp2, target);
+          } catch (statErr) {
+            throw mkdirErr;
+          }
+          if (!isDirectoryAttr(st)) throw mkdirErr;
+        }
       }
     }
     function readdir(sftp2, dir) {
@@ -20573,22 +21284,31 @@ var require_sftp = __commonJS({
         sftp2.unlink(target, (err) => err ? reject(err) : resolve());
       });
     }
-    async function getPath(sftp2, remote, local) {
+    function isUnsafeFilename(name) {
+      return typeof name !== "string" || name.length === 0 || name.includes("/") || name.includes("\\") || name.includes("\0");
+    }
+    async function getPath(sftp2, remote, local, concurrency = DEFAULT_CONCURRENCY) {
       const st = await statRemote(sftp2, remote);
       if (typeof st.isDirectory === "function" && st.isDirectory()) {
         const files = [];
         let bytes = 0;
         const walk = async (srcDir, dstDir) => {
-          fs.mkdirSync(dstDir, { recursive: true });
           const list = await readdir(sftp2, srcDir);
           for (const item of list) {
             if (item.filename === "." || item.filename === "..") continue;
-            const src = path.posix.join(srcDir, item.filename);
-            const dst = path.join(dstDir, item.filename);
+            if (isUnsafeFilename(item.filename)) {
+              throw new Error(`\u8FDC\u7AEF\u8FD4\u56DE\u4E0D\u5B89\u5168\u7684\u6587\u4EF6\u540D\uFF0C\u5DF2\u4E2D\u6B62\u4E0B\u8F7D: ${JSON.stringify(item.filename)}`);
+            }
+          }
+          fs2.mkdirSync(dstDir, { recursive: true });
+          for (const item of list) {
+            if (item.filename === "." || item.filename === "..") continue;
+            const src = path2.posix.join(srcDir, item.filename);
+            const dst = path2.join(dstDir, item.filename);
             if (item.attrs && typeof item.attrs.isDirectory === "function" && item.attrs.isDirectory()) {
               await walk(src, dst);
             } else {
-              await fastGet(sftp2, src, dst);
+              await fastGet(sftp2, src, dst, { concurrency });
               files.push(dst);
               bytes += item.attrs ? item.attrs.size : 0;
             }
@@ -20598,24 +21318,34 @@ var require_sftp = __commonJS({
         return { files, bytes };
       }
       const target = resolveGetTarget(remote, local);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      await fastGet(sftp2, remote, target);
+      fs2.mkdirSync(path2.dirname(target), { recursive: true });
+      await fastGet(sftp2, remote, target, { concurrency });
       return { files: [target], bytes: st.size || 0 };
     }
     function resolveGetTarget(remote, local) {
-      const name = path.posix.basename(remote);
-      if (local.endsWith("/") || local.endsWith("\\")) return path.join(local, name);
+      const name = path2.posix.basename(remote);
+      if (local.endsWith("/") || local.endsWith("\\")) return path2.join(local, name);
       try {
-        if (fs.statSync(local).isDirectory()) return path.join(local, name);
+        if (fs2.statSync(local).isDirectory()) return path2.join(local, name);
       } catch (e) {
       }
       return local;
     }
     async function cmdSftp2(args, options) {
-      const sub = args[0];
-      if (!sub) {
+      const rawSub = args[0];
+      if (!rawSub) {
         handleError2(new Error("\u7F3A\u5C11 sftp \u5B50\u547D\u4EE4"), "\u7528\u6CD5: sftp <put|get|ls|mkdir|rm|stat>", 2);
         return;
+      }
+      const sub = String(rawSub).toLowerCase();
+      let concurrency = DEFAULT_CONCURRENCY;
+      if (sub === "put" || sub === "get") {
+        const parsed = parseConcurrency(options ? options.concurrency : void 0);
+        if (parsed.error) {
+          handleError2(new Error(parsed.error), "sftp \u53C2\u6570\u9519\u8BEF", 2);
+          return;
+        }
+        concurrency = parsed.value;
       }
       const config = resolveSshConfig(options);
       const invalid = validateSshConfig(config);
@@ -20626,21 +21356,26 @@ var require_sftp = __commonJS({
       const params = args.slice(1);
       try {
         const output = await withConnection(config, async (conn) => {
-          const session = await sftp(conn);
+          let session;
+          try {
+            session = await sftp(conn);
+          } catch (e) {
+            throw normalizeSftpError(e);
+          }
           switch (sub) {
             case "put": {
               const [local, remote] = params;
               if (!local || !remote) throw new Error("\u7528\u6CD5: sftp put <\u672C\u5730\u8DEF\u5F84> <\u8FDC\u7A0B\u8DEF\u5F84>");
-              if (!fs.existsSync(local)) throw new Error(`\u672C\u5730\u8DEF\u5F84\u4E0D\u5B58\u5728: ${local}`);
+              if (!fs2.existsSync(local)) throw new Error(`\u672C\u5730\u8DEF\u5F84\u4E0D\u5B58\u5728: ${local}`);
               const remoteTarget = normalizeRemotePath(remote);
-              const r = await putPath(session, local, remoteTarget);
-              return { action: "put", local, remote: remoteTarget, uploaded: r.files.length, bytes: r.bytes, files: r.files };
+              const r = await putPath(session, local, remoteTarget, concurrency);
+              return { action: "put", local, remote: remoteTarget, uploaded: r.files.length, bytes: r.bytes, skipped: r.skipped, files: r.files };
             }
             case "get": {
               const [remote, local] = params;
               if (!remote || !local) throw new Error("\u7528\u6CD5: sftp get <\u8FDC\u7A0B\u8DEF\u5F84> <\u672C\u5730\u8DEF\u5F84>");
               const remoteSource = normalizeRemotePath(remote);
-              const r = await getPath(session, remoteSource, local);
+              const r = await getPath(session, remoteSource, local, concurrency);
               return { action: "get", remote: remoteSource, local, downloaded: r.files.length, bytes: r.bytes, files: r.files };
             }
             case "ls": {
@@ -20686,12 +21421,23 @@ var require_sftp = __commonJS({
               throw new Error(`\u672A\u77E5 sftp \u5B50\u547D\u4EE4: ${sub}`);
           }
         });
+        if (config.hostKey) output.hostKey = config.hostKey;
         console.log(JSON.stringify(output, null, 2));
       } catch (e) {
         handleError2(e, `sftp ${sub} \u5931\u8D25`);
+        return;
       }
     }
-    module2.exports = { cmdSftp: cmdSftp2 };
+    module2.exports = {
+      cmdSftp: cmdSftp2,
+      ensureDir,
+      fastPut,
+      fastGet,
+      putPath,
+      getPath,
+      parseConcurrency,
+      normalizeRemotePath
+    };
   }
 });
 
@@ -20703,6 +21449,18 @@ var require_tunnel = __commonJS({
     var { connect } = require_ssh();
     var { resolveSshConfig, validateSshConfig } = require_env();
     var { handleError: handleError2 } = require_errors();
+    function parsePort(raw, label = "--local") {
+      if (raw === void 0) return { value: void 0 };
+      const s = String(raw);
+      if (!/^[0-9]+$/.test(s)) {
+        return { error: `${label} \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A 1-65535 \u7684\u6574\u6570\uFF09` };
+      }
+      const n = Number(s);
+      if (!Number.isInteger(n) || n < 1 || n > 65535) {
+        return { error: `${label} \u65E0\u6548: ${raw}\uFF08\u5E94\u4E3A 1-65535 \u7684\u6574\u6570\uFF09` };
+      }
+      return { value: n };
+    }
     async function cmdTunnel2(args, options) {
       const config = resolveSshConfig(options);
       const invalid = validateSshConfig(config);
@@ -20710,14 +21468,25 @@ var require_tunnel = __commonJS({
         handleError2(new Error(invalid), "SSH \u914D\u7F6E\u4E0D\u5B8C\u6574", 2);
         return;
       }
-      const localPort = parseInt(options.local, 10);
-      const remoteHost = options["remote-host"] || options.remotehost;
-      const remotePort = parseInt(options["remote-port"] || options.remoteport, 10);
-      if (!localPort) {
+      const localParsed = parsePort(options.local, "--local");
+      if (localParsed.error) {
+        handleError2(new Error(localParsed.error), "tunnel \u53C2\u6570\u4E0D\u5B8C\u6574", 2);
+        return;
+      }
+      const localPort = localParsed.value;
+      if (localPort === void 0) {
         handleError2(new Error("\u7F3A\u5C11 --local\uFF08\u672C\u5730\u76D1\u542C\u7AEF\u53E3\uFF09"), "tunnel \u53C2\u6570\u4E0D\u5B8C\u6574", 2);
         return;
       }
-      if (!remoteHost || !remotePort) {
+      const remoteHost = options["remote-host"] || options.remotehost;
+      const rawRemotePort = options["remote-port"] !== void 0 ? options["remote-port"] : options.remoteport;
+      const remoteParsed = parsePort(rawRemotePort, "--remote-port");
+      if (remoteParsed.error) {
+        handleError2(new Error(remoteParsed.error), "tunnel \u53C2\u6570\u4E0D\u5B8C\u6574", 2);
+        return;
+      }
+      const remotePort = remoteParsed.value;
+      if (!remoteHost || remotePort === void 0) {
         handleError2(
           new Error("\u7F3A\u5C11 --remote-host / --remote-port\uFF08\u76EE\u6807\u4E3B\u673A\u4E0E\u7AEF\u53E3\uFF09"),
           "tunnel \u53C2\u6570\u4E0D\u5B8C\u6574",
@@ -20732,29 +21501,59 @@ var require_tunnel = __commonJS({
         handleError2(e, "\u5EFA\u7ACB SSH \u8FDE\u63A5\u5931\u8D25");
         return;
       }
+      let closing = false;
+      let disconnected = false;
+      let child = null;
       const server = net.createServer((socket) => {
         conn.forwardOut(
-          "127.0.0.1",
-          socket.localPort || 0,
+          socket.remoteAddress || "127.0.0.1",
+          socket.remotePort || 0,
           remoteHost,
           remotePort,
           (err, stream) => {
             if (err) {
-              socket.end();
+              socket.destroy();
               return;
             }
             socket.pipe(stream).pipe(socket);
             socket.on("error", () => stream.close());
-            stream.on("error", () => socket.end());
+            stream.on("error", () => socket.destroy());
           }
         );
       });
-      await new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(localPort, "127.0.0.1", resolve);
-      }).catch((e) => {
+      let serverClosed = false;
+      const closeServer = () => {
+        if (serverClosed) return;
+        serverClosed = true;
+        try {
+          server.close();
+        } catch (_) {
+        }
+      };
+      const onDisconnect = (message) => {
+        if (closing || disconnected) return;
+        disconnected = true;
+        closeServer();
+        if (child) child.kill();
+        process.stderr.write(
+          JSON.stringify({ error: "SSH \u96A7\u9053\u8FDE\u63A5\u65AD\u5F00", message }) + "\n",
+          () => process.exit(1)
+        );
+      };
+      conn.on("error", (err) => onDisconnect(err && err.message ? err.message : String(err)));
+      conn.on("close", () => onDisconnect("\u8FDE\u63A5\u5DF2\u5173\u95ED"));
+      try {
+        await new Promise((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(localPort, "127.0.0.1", resolve);
+        });
+      } catch (e) {
+        closing = true;
+        conn.end();
         handleError2(e, `\u672C\u5730\u7AEF\u53E3 ${localPort} \u76D1\u542C\u5931\u8D25`);
-      });
+        return;
+      }
+      if (disconnected) return;
       const info = {
         tunnel: `127.0.0.1:${localPort} -> ${config.host} -> ${remoteHost}:${remotePort}`,
         localPort,
@@ -20763,11 +21562,14 @@ var require_tunnel = __commonJS({
         sshHost: config.host,
         ready: true
       };
+      if (config.hostKey) info.hostKey = config.hostKey;
       if (options.run) {
         console.log(JSON.stringify({ ...info, running: options.run }, null, 2));
-        const child = spawn(options.run, { shell: true, stdio: "inherit" });
+        child = spawn(options.run, { shell: true, stdio: "inherit" });
         child.on("exit", (code) => {
-          server.close();
+          if (disconnected) return;
+          closing = true;
+          closeServer();
           conn.end();
           process.exit(code === null ? 0 : code);
         });
@@ -20775,25 +21577,28 @@ var require_tunnel = __commonJS({
       }
       console.log(JSON.stringify(info, null, 2));
       const shutdown = () => {
-        server.close();
+        if (disconnected) return;
+        closing = true;
+        closeServer();
         conn.end();
         process.exit(0);
       };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);
     }
-    module2.exports = { cmdTunnel: cmdTunnel2 };
+    module2.exports = { cmdTunnel: cmdTunnel2, parsePort };
   }
 });
 
 // lib/cmd/keygen.js
 var require_keygen2 = __commonJS({
   "lib/cmd/keygen.js"(exports2, module2) {
-    var fs = require("fs");
-    var path = require("path");
+    var fs2 = require("fs");
+    var path2 = require("path");
     var os = require("os");
     var { utils } = require_lib2();
     var { handleError: handleError2 } = require_errors();
+    var { expandHomePath } = require_ssh();
     async function cmdKeygen2(args, options) {
       const type = (options.type || "ed25519").toLowerCase();
       const supported = ["ed25519", "ecdsa", "rsa"];
@@ -20805,18 +21610,72 @@ var require_keygen2 = __commonJS({
         );
         return;
       }
-      const defaultOut = path.join(os.homedir(), ".ssh", `id_${type}`);
-      const outPath = expandHome(options.out || defaultOut);
-      if (fs.existsSync(outPath) && !options.force) {
+      const defaultOut = path2.join(os.homedir(), ".ssh", `id_${type}`);
+      const explicitOut = typeof options.out === "string" && options.out.length > 0 ? options.out : null;
+      let outPath;
+      try {
+        outPath = expandHomePath(explicitOut || defaultOut);
+      } catch (e) {
+        handleError2(e, "keygen \u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+      if (options.force && !explicitOut) {
         handleError2(
-          new Error(`\u79C1\u94A5\u6587\u4EF6\u5DF2\u5B58\u5728: ${outPath}`),
-          "\u4E3A\u907F\u514D\u8986\u76D6\uFF0C\u8BF7\u6307\u5B9A\u5176\u4ED6 --out \u6216\u52A0 --force",
+          new Error("--force \u5FC5\u987B\u540C\u65F6\u663E\u5F0F\u6307\u5B9A --out\uFF0C\u907F\u514D\u8986\u76D6\u9ED8\u8BA4\u79C1\u94A5"),
+          "keygen \u53C2\u6570\u9519\u8BEF",
           2
         );
         return;
       }
+      if (!options.force) {
+        if (fs2.existsSync(outPath)) {
+          handleError2(
+            new Error(`\u79C1\u94A5\u6587\u4EF6\u5DF2\u5B58\u5728: ${outPath}`),
+            "\u4E3A\u907F\u514D\u8986\u76D6\uFF0C\u8BF7\u6307\u5B9A\u5176\u4ED6 --out \u6216\u52A0 --force",
+            2
+          );
+          return;
+        }
+        const pubPath = `${outPath}.pub`;
+        if (fs2.existsSync(pubPath)) {
+          handleError2(
+            new Error(`\u516C\u94A5\u6587\u4EF6\u5DF2\u5B58\u5728: ${pubPath}`),
+            "\u4E3A\u907F\u514D\u8986\u76D6\uFF0C\u8BF7\u6307\u5B9A\u5176\u4ED6 --out \u6216\u52A0 --force",
+            2
+          );
+          return;
+        }
+      }
       const keyOpts = { comment: options.comment || `ssh2-node@${os.hostname()}` };
-      if (type === "rsa") keyOpts.bits = parseInt(options.bits || "4096", 10);
+      if (type === "rsa") {
+        const rawBits = options.bits === void 0 ? "4096" : options.bits;
+        const bitsText = String(rawBits);
+        const bitsValid = typeof rawBits === "number" ? Number.isInteger(rawBits) && rawBits >= 2048 : typeof rawBits === "string" && /^\d+$/.test(rawBits) && parseInt(rawBits, 10) >= 2048;
+        if (!bitsValid) {
+          handleError2(
+            new Error(`RSA \u5BC6\u94A5\u4F4D\u6570\u65E0\u6548: ${bitsText}\uFF08\u5E94\u4E0D\u5C0F\u4E8E 2048\uFF09`),
+            "keygen \u53C2\u6570\u9519\u8BEF",
+            2
+          );
+          return;
+        }
+        keyOpts.bits = parseInt(bitsText, 10);
+      }
+      if (type === "ecdsa") {
+        const rawBits = options.bits === void 0 ? "256" : options.bits;
+        const bitsText = String(rawBits);
+        const validEcdsaBits = [256, 384, 521];
+        const bitsValid = typeof rawBits === "number" ? validEcdsaBits.includes(rawBits) : typeof rawBits === "string" && /^\d+$/.test(rawBits) && validEcdsaBits.includes(parseInt(rawBits, 10));
+        if (!bitsValid) {
+          handleError2(
+            new Error(`ECDSA \u4F4D\u6570\u65E0\u6548: ${bitsText}\uFF08\u5E94\u4E3A 256\u3001384 \u6216 521\uFF09`),
+            "keygen \u53C2\u6570\u9519\u8BEF",
+            2
+          );
+          return;
+        }
+        keyOpts.bits = parseInt(bitsText, 10);
+      }
       if (options.passphrase) {
         keyOpts.passphrase = options.passphrase;
         keyOpts.cipher = options.cipher || "aes256-cbc";
@@ -20825,9 +21684,10 @@ var require_keygen2 = __commonJS({
         const keys = await new Promise((resolve, reject) => {
           utils.generateKeyPair(type, keyOpts, (err, k) => err ? reject(err) : resolve(k));
         });
-        fs.mkdirSync(path.dirname(outPath), { recursive: true });
-        fs.writeFileSync(outPath, keys.private, { mode: 384 });
-        fs.writeFileSync(`${outPath}.pub`, keys.public, { mode: 420 });
+        fs2.mkdirSync(path2.dirname(outPath), { recursive: true });
+        fs2.writeFileSync(outPath, keys.private, { mode: 384 });
+        if (process.platform !== "win32") fs2.chmodSync(outPath, 384);
+        fs2.writeFileSync(`${outPath}.pub`, keys.public, { mode: 420 });
         console.log(
           JSON.stringify(
             {
@@ -20844,10 +21704,6 @@ var require_keygen2 = __commonJS({
       } catch (e) {
         handleError2(e, "\u751F\u6210\u5BC6\u94A5\u5BF9\u5931\u8D25");
       }
-    }
-    function expandHome(p) {
-      if (p.startsWith("~")) return path.join(os.homedir(), p.slice(1));
-      return p;
     }
     module2.exports = { cmdKeygen: cmdKeygen2 };
   }
@@ -20872,9 +21728,12 @@ var require_cmd = __commonJS({
 });
 
 // run.js
-var SKILL_VERSION = true ? "261024.233356" : "0.0.1-dev";
+var SKILL_VERSION = true ? "261228.143248" : "0.0.1-dev";
+var fs = require("fs");
+var path = require("path");
 var { parseArgs } = require_parser();
 var { handleError } = require_errors();
+var { loadDotEnv } = require_env();
 var { cmdExec, cmdShell, cmdSftp, cmdTunnel, cmdKeygen } = require_cmd();
 function showHelp() {
   console.log(`
@@ -20889,54 +21748,94 @@ SSH \u5BA2\u6237\u7AEF\u5DE5\u5177 v${SKILL_VERSION}
   sftp <put|get|ls|mkdir|rm|stat> ...     \u6587\u4EF6\u4F20\u8F93\u4E0E\u8FDC\u7A0B\u6587\u4EF6\u64CD\u4F5C
   tunnel --local <\u7AEF\u53E3> --remote-host <h> --remote-port <p>
                                           \u5EFA\u7ACB\u7AEF\u53E3\u8F6C\u53D1\u96A7\u9053
+  tunnel ... --run <\u547D\u4EE4>                 \u96A7\u9053\u5C31\u7EEA\u540E\u8FD0\u884C\u8BE5\u547D\u4EE4\uFF0C\u96A7\u9053\u65AD\u5F00\u65F6\u4E00\u5E76\u7ED3\u675F\uFF1B
+                                          \u5B50\u8FDB\u7A0B\u8F93\u51FA\u4E0E\u96A7\u9053 JSON \u540C\u5728 stdout
   keygen [--type ed25519] [--out <\u8DEF\u5F84>]  \u751F\u6210\u672C\u5730\u5BC6\u94A5\u5BF9
+         [--bits <\u4F4D\u6570>] [--passphrase <\u53E3\u4EE4>] [--comment <\u6587\u672C>]
+         [--cipher <\u7B97\u6CD5>] [--force]
+                                          --bits\uFF1Arsa \u4E0D\u5C0F\u4E8E 2048\uFF08\u9ED8\u8BA4 4096\uFF09\uFF0Cecdsa \u53D6 256/384/521\uFF08\u9ED8\u8BA4 256\uFF09\uFF1B
+                                          --cipher \u52A0\u5BC6\u79C1\u94A5\u65F6\u751F\u6548\uFF08\u9ED8\u8BA4 aes256-cbc\uFF09\uFF1B
+                                          --force \u8986\u76D6\u5DF2\u6709\u5BC6\u94A5\uFF0C\u5FC5\u987B\u540C\u65F6\u663E\u5F0F\u7ED9\u51FA --out
 
-SSH \u8FDE\u63A5\u53C2\u6570\uFF08--ssh\uFF0C\u9017\u53F7\u5206\u9694\uFF0C\u6240\u6709\u547D\u4EE4\u901A\u7528\uFF09:
-  host:<\u5730\u5740>          \u4E3B\u673A\u5730\u5740\uFF08\u5FC5\u9700\uFF09
-  user:<\u7528\u6237\u540D>        \u7528\u6237\u540D\uFF08\u5FC5\u9700\uFF09
-  port:<\u7AEF\u53E3>          SSH \u7AEF\u53E3\uFF08\u9ED8\u8BA4 22\uFF09
-  password:<\u5BC6\u7801>      \u5BC6\u7801\u8BA4\u8BC1
-  key:<\u79C1\u94A5\u8DEF\u5F84>       \u79C1\u94A5\u8BA4\u8BC1
-  passphrase:<\u53E3\u4EE4>    \u79C1\u94A5\u53E3\u4EE4\uFF08\u52A0\u5BC6\u79C1\u94A5\u5FC5\u9700\uFF09
-  timeout:<\u6BEB\u79D2>       \u8FDE\u63A5\u8D85\u65F6\uFF08\u9ED8\u8BA4 20000\uFF09
-  trykeyboardinteractive   \u542F\u7528 keyboard-interactive \u8BA4\u8BC1
+\u547D\u4EE4\u522B\u540D:
+  exec=run    shell=script    sftp=file    tunnel=forward
+
+SSH \u8FDE\u63A5\u53C2\u6570\uFF08--ssh\uFF0C\u9017\u53F7\u5206\u9694\uFF0C\u952E\u540D\u5927\u5C0F\u5199\u4E0D\u654F\u611F\uFF0C\u6240\u6709\u547D\u4EE4\u901A\u7528\uFF09:
+  host:<\u5730\u5740>                  \u4E3B\u673A\u5730\u5740\uFF08\u5FC5\u9700\uFF09
+  user:<\u7528\u6237\u540D>                \u7528\u6237\u540D\uFF08\u5FC5\u9700\uFF09\uFF0C\u522B\u540D username
+  port:<\u7AEF\u53E3>                  SSH \u7AEF\u53E3\uFF0C1-65535\uFF08\u9ED8\u8BA4 22\uFF09
+  password:<\u5BC6\u7801>              \u5BC6\u7801\u8BA4\u8BC1\uFF08\u53EF\u542B\u9017\u53F7\uFF09
+  key:<\u79C1\u94A5\u8DEF\u5F84>               \u79C1\u94A5\u8BA4\u8BC1\uFF0C\u652F\u6301 ~ \u5C55\u5F00\uFF0C\u522B\u540D privatekey
+  passphrase:<\u53E3\u4EE4>            \u79C1\u94A5\u53E3\u4EE4\uFF08\u52A0\u5BC6\u79C1\u94A5\u5FC5\u9700\uFF09
+  timeout:<\u6BEB\u79D2>               \u8FDE\u63A5\u8D85\u65F6\uFF0C\u5927\u4E8E 0\uFF08\u9ED8\u8BA4 20000\uFF09
+  keepalive:<\u6BEB\u79D2>             \u5FC3\u8DF3\u95F4\u9694\uFF0C\u5927\u4E8E\u7B49\u4E8E 0\uFF0C0 \u8868\u793A\u5173\u95ED\uFF08\u9ED8\u8BA4 10000\uFF09
+  fingerprint:<SHA256:...>     \u5F3A\u5236\u6821\u9A8C\u4E3B\u673A\u5BC6\u94A5\u6307\u7EB9
+  trykeyboardinteractive       \u542F\u7528 keyboard-interactive \u8BA4\u8BC1\uFF08\u53EF\u5199 :1 / :true\uFF09
+  insecure                     \u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C
 
 \u901A\u7528\u9009\u9879:
-  --cwd <\u76EE\u5F55>         \u6267\u884C\u524D\u5207\u6362\u5230\u8BE5\u8FDC\u7A0B\u76EE\u5F55\uFF08exec/shell\uFF09
-  --pty                \u5206\u914D\u4F2A\u7EC8\u7AEF\uFF08screen/tmux/sudo \u7B49\u9700\u8981\uFF09
-  --timeout <\u6BEB\u79D2>     \u547D\u4EE4\u6267\u884C\u8D85\u65F6
-  -h, --help           \u663E\u793A\u5E2E\u52A9
-  -v, --version        \u663E\u793A\u7248\u672C
+  --ssh <\u8FDE\u63A5\u4E32>               \u8FDE\u63A5\u53C2\u6570\uFF0C\u89C1\u4E0A
+  --insecure                   \u7B49\u540C\u4E8E --ssh insecure
+  --try-keyboard-interactive   \u5F00\u542F keyboard-interactive \u5E94\u7B54
+  --trykeyboardinteractive     \u540C\u4E0A\uFF08\u65E0\u8FDE\u5B57\u7B26\u5199\u6CD5\uFF09
+  --cwd <\u76EE\u5F55>                 \u6267\u884C\u524D\u5207\u6362\u5230\u8BE5\u8FDC\u7A0B\u76EE\u5F55\uFF08exec/shell\uFF09
+  --pty                        \u5206\u914D\u4F2A\u7EC8\u7AEF\uFF08screen/tmux/sudo \u7B49\u9700\u8981\uFF09
+  --timeout <\u6BEB\u79D2>             \u547D\u4EE4\u6267\u884C\u8D85\u65F6
+  --stdin                      \u628A\u672C\u5730 stdin \u8F6C\u53D1\u7ED9\u8FDC\u7AEF\u547D\u4EE4\uFF08exec\uFF09
+  --max-buffer <\u5B57\u8282\u6570>        \u5355\u8DEF\u8F93\u51FA\u4E0A\u9650\uFF0C\u9ED8\u8BA4 10485760\uFF08exec/shell\uFF09
+  --concurrency <n>            \u4F20\u8F93\u5E76\u53D1\u6570\uFF0C1-64\uFF0C\u9ED8\u8BA4 4\uFF08sftp put/get\uFF09
+  --dotenv-file <\u8DEF\u5F84>         \u6307\u5B9A .env \u6587\u4EF6\uFF0C\u66FF\u4EE3\u9ED8\u8BA4\u4F4D\u7F6E
+  --no-dotenv                  \u4E0D\u52A0\u8F7D .env\uFF08\u4F18\u5148\u4E8E --dotenv-file\uFF09
+  -h, --help                   \u663E\u793A\u5E2E\u52A9
+  -v, --version                \u663E\u793A\u7248\u672C
+
+\u73AF\u5883\u53D8\u91CF\uFF08\u4F5C\u4E3A --ssh \u7684\u9ED8\u8BA4\u503C\uFF0C\u4F18\u5148\u7EA7\uFF1ACLI > \u73AF\u5883\u53D8\u91CF > .env > \u9ED8\u8BA4\u503C\uFF09:
+  SSH_HOST          \u4E3B\u673A\u5730\u5740
+  SSH_USER          \u7528\u6237\u540D
+  SSH_USERNAME      \u7528\u6237\u540D\uFF08SSH_USER \u7684\u522B\u540D\uFF09
+  SSH_PORT          SSH \u7AEF\u53E3\uFF08\u9ED8\u8BA4 22\uFF09
+  SSH_PASSWORD      \u5BC6\u7801
+  SSH_KEY           \u79C1\u94A5\u8DEF\u5F84
+  SSH_PASSPHRASE    \u79C1\u94A5\u53E3\u4EE4
+  SSH_TIMEOUT       \u8FDE\u63A5\u8D85\u65F6\u6BEB\u79D2\uFF08\u9ED8\u8BA4 20000\uFF09
+  SSH_KEEPALIVE     \u5FC3\u8DF3\u95F4\u9694\u6BEB\u79D2\uFF08\u9ED8\u8BA4 10000\uFF0C0 \u8868\u793A\u5173\u95ED\uFF09
+  SSH_FINGERPRINT   \u671F\u671B\u7684\u4E3B\u673A\u5BC6\u94A5\u6307\u7EB9\uFF08SHA256:<base64>\uFF09
+  SSH_INSECURE      \u8BBE\u4E3A 1 \u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C
+  SSH_TRY_KEYBOARD  \u8BBE\u4E3A 1 \u5F00\u542F keyboard-interactive \u5E94\u7B54
+  SSH_KNOWN_HOSTS   known_hosts \u8DEF\u5F84\uFF08\u9ED8\u8BA4 ~/.ssh/known_hosts\uFF09
+
+.env \u6587\u4EF6:
+  \u9ED8\u8BA4\u8BFB\u53D6\u4E0E\u5165\u53E3\u540C\u76EE\u5F55\u7684 .env\uFF08\u6253\u5305\u540E\u5373 skill.js \u6240\u5728\u76EE\u5F55\uFF09\uFF1B
+  \u53EF\u7528 --dotenv-file <\u8DEF\u5F84> \u6307\u5B9A\u5176\u4ED6\u6587\u4EF6\uFF1B\u5DF2\u5B58\u5728\u7684\u73AF\u5883\u53D8\u91CF\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002
+  \u9700\u8981\u5B8C\u5168\u7981\u7528 .env \u65F6\u7528 --no-dotenv\uFF1B--dotenv-file \u6307\u5B9A\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\u4F1A\u4EE5\u53C2\u6570\u9519\u8BEF\u9000\u51FA\u3002
 
 exec \u793A\u4F8B:
-  node skill.js exec "uname -a" --ssh host:1.2.3.4,user:root,password:xxx
-  node skill.js exec "df -h" --ssh host:1.2.3.4,user:root,key:~/.ssh/id_ed25519
-  node skill.js exec "sudo systemctl status nginx" --pty --ssh host:1.2.3.4,user:root,password:xxx
-  node skill.js exec "ls -la" --cwd /var/log --ssh host:1.2.3.4,user:root,password:xxx
+  node skill.js exec "uname -a" --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js exec "df -h" --ssh host:example.com,user:xxx,key:~/.ssh/id_ed25519
+  node skill.js exec "sudo systemctl status nginx" --pty --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js exec "ls -la" --cwd /var/log --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js exec "cat > /tmp/remote.bin" --stdin --ssh host:192.0.2.10,user:xxx,password:xxx < ./local.bin
 
 shell \u793A\u4F8B:
-  node skill.js shell "cd /app && git pull" "npm install" "pm2 reload app" --ssh host:1.2.3.4,user:deploy,key:~/.ssh/deploy
-  node skill.js shell "false" "echo still-runs" --keep-going --ssh host:1.2.3.4,user:root,password:xxx
+  node skill.js shell "cd /app && git pull" "npm install" "pm2 reload app" --ssh host:192.0.2.10,user:xxx,key:~/.ssh/deploy
+  node skill.js shell "false" "echo still-runs" --keep-going --ssh host:192.0.2.10,user:xxx,password:xxx
 
 sftp \u793A\u4F8B:
-  node skill.js sftp put ./dist /var/www/html --ssh host:1.2.3.4,user:root,key:~/.ssh/id_ed25519
-  node skill.js sftp get /var/log/app.log ./app.log --ssh host:1.2.3.4,user:root,password:xxx
-  node skill.js sftp ls /var/log --ssh host:1.2.3.4,user:root,password:xxx
-  node skill.js sftp mkdir /data/backup --ssh host:1.2.3.4,user:root,password:xxx
-  node skill.js sftp stat /etc/nginx/nginx.conf --ssh host:1.2.3.4,user:root,password:xxx
+  node skill.js sftp put ./dist /var/www/html --concurrency 8 --ssh host:192.0.2.10,user:xxx,key:~/.ssh/id_ed25519
+  node skill.js sftp get /var/log/app.log ./app.log --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js sftp ls /var/log --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js sftp mkdir /data/backup --ssh host:192.0.2.10,user:xxx,password:xxx
+  node skill.js sftp stat /etc/nginx/nginx.conf --ssh host:192.0.2.10,user:xxx,password:xxx
   # Windows Git Bash \u4F1A\u6539\u5199 / \u5F00\u5934\u7684\u8FDC\u7AEF\u8DEF\u5F84\uFF0C\u672C\u5DE5\u5177\u6309 MSYS \u9ED8\u8BA4\u6620\u5C04\u81EA\u52A8\u8FD8\u539F
 
 tunnel \u793A\u4F8B:
   # \u901A\u8FC7\u8DF3\u677F\u673A\u8BBF\u95EE\u5185\u7F51 MySQL\uFF08\u672C\u5730 13306 -> 192.0.2.10:3306\uFF09
   node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 \\
-    --ssh host:1.2.3.4,user:root,key:~/.ssh/id_ed25519
+    --ssh host:example.com,user:xxx,key:~/.ssh/id_ed25519
 
 keygen \u793A\u4F8B:
   node skill.js keygen --type ed25519 --out ~/.ssh/deploy_key --comment "deploy"
-  node skill.js keygen --type rsa --bits 4096 --passphrase mypass
-
-\u73AF\u5883\u53D8\u91CF\uFF08\u4F5C\u4E3A --ssh \u7684\u9ED8\u8BA4\u503C\uFF09:
-  SSH_HOST, SSH_USER, SSH_PORT, SSH_PASSWORD, SSH_KEY, SSH_PASSPHRASE, SSH_TIMEOUT
+  node skill.js keygen --type rsa --bits 4096 --passphrase xxx
 
 \u8F93\u51FA:
   \u6240\u6709\u547D\u4EE4\u8F93\u51FA JSON \u5230 stdout\uFF0C\u9519\u8BEF\u8F93\u51FA JSON \u5230 stderr\uFF0C\u4FBF\u4E8E\u7A0B\u5E8F\u4E0E LLM \u89E3\u6790\u3002
@@ -20955,6 +21854,24 @@ function main() {
   if (positional.length === 0 || options.h || options.help) {
     showHelp();
     return;
+  }
+  if (!options["no-dotenv"]) {
+    const dotenvFile = options["dotenv-file"];
+    if (dotenvFile !== void 0) {
+      if (typeof dotenvFile !== "string" || !dotenvFile.trim()) {
+        handleError(new Error("--dotenv-file \u9700\u8981\u6307\u5B9A\u6587\u4EF6\u8DEF\u5F84"), "\u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+      const resolvedDotenv = path.resolve(dotenvFile.trim());
+      if (!fs.existsSync(resolvedDotenv)) {
+        handleError(new Error(`--dotenv-file \u6307\u5B9A\u7684\u6587\u4EF6\u4E0D\u5B58\u5728: ${resolvedDotenv}`), "\u53C2\u6570\u9519\u8BEF", 2);
+        return;
+      }
+    }
+    loadDotEnv({
+      baseDir: __dirname,
+      file: typeof dotenvFile === "string" ? dotenvFile : void 0
+    });
   }
   const command = positional[0].toLowerCase();
   const args = positional.slice(1);
@@ -20983,6 +21900,11 @@ function main() {
       break;
     default:
       handleError(new Error(`\u672A\u77E5\u547D\u4EE4: ${command}`), "\u4F7F\u7528 --help \u67E5\u770B\u53EF\u7528\u547D\u4EE4", 2);
+      return;
   }
 }
-main();
+try {
+  main();
+} catch (e) {
+  handleError(e, "\u7A0B\u5E8F\u9519\u8BEF");
+}

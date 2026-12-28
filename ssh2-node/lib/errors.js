@@ -18,8 +18,7 @@ function handleError(error, context = "", code = 1) {
   const hint = buildHint(message);
   if (hint) payload.hint = hint;
 
-  console.error(JSON.stringify(payload));
-  process.exit(code);
+  process.stderr.write(JSON.stringify(payload) + "\n", () => process.exit(code));
 }
 
 /**
@@ -28,6 +27,12 @@ function handleError(error, context = "", code = 1) {
  * @returns {string|null}
  */
 function buildHint(message) {
+  if (/主机密钥校验失败/.test(message)) {
+    return "主机身份校验未通过：确认服务器是否重装或更换了密钥；核对无误后更新 ~/.ssh/known_hosts，或用 --ssh fingerprint:<SHA256:...> 指定期望指纹";
+  }
+  if (/远端 SFTP 子系统不可用/.test(message)) {
+    return "远端没有 SFTP 子系统：改用 exec --stdin 流式上传，例如 node skill.js exec 'cat > /path/file' --stdin --ssh ... < 本地文件；不要用 base64 拼进命令行";
+  }
   if (/All configured authentication methods failed/i.test(message)) {
     return "认证失败：确认用户名/密码正确；使用加密私钥时需同时提供 passphrase；服务器若只允许 keyboard-interactive，请加 --try-keyboard-interactive";
   }
@@ -38,10 +43,10 @@ function buildHint(message) {
     return "连接被拒绝：确认目标主机 SSH 服务已启动，端口是否正确（默认 22）";
   }
   if (/ETIMEDOUT|Timed out while waiting/i.test(message)) {
-    return "连接超时：确认网络可达、防火墙放行；可加大 --timeout（毫秒）";
+    return "连接超时：确认网络可达、防火墙放行；可加大 --ssh timeout:<毫秒>（或环境变量 SSH_TIMEOUT）";
   }
   if (/ENOTFOUND|getaddrinfo/i.test(message)) {
-    return "主机名无法解析：确认 --host 拼写正确，或 DNS/网络可用";
+    return "主机名无法解析：确认 --ssh host:<地址>（或环境变量 SSH_HOST）拼写正确，或 DNS 与网络可用";
   }
   if (/ENOENT/i.test(message)) {
     return "本地文件不存在：确认路径拼写正确";
@@ -51,6 +56,9 @@ function buildHint(message) {
   }
   if (/Permission denied/i.test(message)) {
     return "权限不足：确认目标路径对当前用户可读写";
+  }
+  if (/EADDRINUSE/.test(message)) {
+    return "本地端口已被占用：换一个 --local 端口，或先查出占用进程（macOS 与 Linux 可用 lsof -i :<端口>）";
   }
   return null;
 }

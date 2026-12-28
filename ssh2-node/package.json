@@ -8,9 +8,7 @@
     "build": "node build.js"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0"
-  },
-  "dependencies": {
+    "esbuild": "^0.24.0",
     "ssh2": "^1.17.0"
   }
 }

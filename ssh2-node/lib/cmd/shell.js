@@ -11,6 +11,7 @@
 const { withConnection, exec } = require("../ssh");
 const { resolveSshConfig, validateSshConfig } = require("../env");
 const { handleError } = require("../errors");
+const { parseMaxBuffer, parseTimeout } = require("./exec");
 
 /**
  * @param {string[]} args - 位置参数（每一项是一条命令）
@@ -20,6 +21,18 @@ async function cmdShell(args, options) {
   const commands = args.filter((a) => a && a.trim());
   if (commands.length === 0) {
     handleError(new Error("缺少要执行的命令"), "shell 需要至少一条命令", 2);
+    return;
+  }
+
+  const parsedMaxBuffer = parseMaxBuffer(options["max-buffer"]);
+  if (parsedMaxBuffer.error) {
+    handleError(new Error(parsedMaxBuffer.error), "shell 参数错误", 2);
+    return;
+  }
+
+  const parsedTimeout = parseTimeout(options.timeout);
+  if (parsedTimeout.error) {
+    handleError(new Error(parsedTimeout.error), "shell 参数错误", 2);
     return;
   }
 
@@ -40,31 +53,35 @@ async function cmdShell(args, options) {
         const r = await exec(conn, command, {
           cwd: options.cwd,
           pty: !!options.pty,
-          timeout: options.timeout,
+          timeout: parsedTimeout.value,
+          maxBuffer: parsedMaxBuffer.value,
         });
         out.push({
           command,
           stdout: r.stdout,
           stderr: r.stderr,
           code: r.code,
+          signal: r.signal,
+          truncated: r.truncated,
         });
         if (r.code !== 0 && !keepGoing) break;
       }
       return out;
     });
 
-    console.log(
-      JSON.stringify(
-        { host: config.host, total: commands.length, results },
-        null,
-        2
-      )
-    );
+    const payload = {
+      host: config.host,
+      total: commands.length,
+      results,
+      hostKey: config.hostKey || null,
+    };
 
     const failed = results.find((r) => r.code !== 0);
-    if (failed) process.exit(failed.code === null ? 1 : failed.code);
+    const exitCode = failed ? (failed.code === null ? 1 : failed.code) : 0;
+    process.stdout.write(JSON.stringify(payload, null, 2) + "\n", () => process.exit(exitCode));
   } catch (e) {
     handleError(e, "执行远程命令失败");
+    return;
   }
 }
 

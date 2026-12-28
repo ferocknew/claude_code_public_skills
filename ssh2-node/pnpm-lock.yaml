@@ -7,14 +7,13 @@ settings:
 importers:
 
   .:
-    dependencies:
-      ssh2:
-        specifier: ^1.17.0
-        version: 1.17.0
     devDependencies:
       esbuild:
         specifier: ^0.24.0
         version: 0.24.2
+      ssh2:
+        specifier: ^1.17.0
+        version: 1.17.0
 
 packages:
 

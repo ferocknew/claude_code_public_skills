@@ -15,12 +15,13 @@ ssh2-node/
 ├── CLAUDE.md         # 本文件
 ├── run.js            # 入口：命令分发 + help
 ├── build.js          # esbuild 打包（含 ssh2 external 配置）
-├── package.json      # 依赖 ssh2，devDep esbuild
+├── package.json      # devDeps: esbuild、ssh2（打包期依赖，均打入 skill.js）
 ├── pnpm-workspace.yaml # allowBuilds：esbuild=true，cpu-features/ssh2=false
 ├── lib/
 │   ├── parser.js     # 命令行参数解析
 │   ├── errors.js     # 错误输出（JSON + hint）+ 退出码
 │   ├── env.js        # --ssh 参数与环境变量 → ssh2 连接配置
+│   ├── hostkey.js    # 主机密钥校验（known_hosts 与指纹比对）
 │   ├── ssh.js        # ssh2 连接/exec/sftp 的 Promise 封装
 │   └── cmd/
 │       ├── index.js  # 统一导出
@@ -47,7 +48,7 @@ ssh2-node/
 
 ### 3. keyboard-interactive 处理
 
-部分服务器只允许 keyboard-interactive。`connect()` 里监听该事件并用配置的密码回答第一个提示。注意 `tryKeyboard` 不是 ssh2 的配置项，真实机制是通过事件监听应答，`trykeyboardinteractive` 参数只是显式开启意图。
+部分服务器只允许 keyboard-interactive。`connect()` 里监听该事件并用配置的密码回答第一个提示。`tryKeyboard` 是 ssh2 1.17.0 的合法配置项（`this.config.tryKeyboard = cfg.tryKeyboard === true`）；`--ssh trykeyboardinteractive`、`--try-keyboard-interactive`、`--trykeyboardinteractive` 三种写法都会把它置为 true。
 
 ### 4. 输出协议
 
