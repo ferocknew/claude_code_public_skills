@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SSH 客户端工具 v261228.164643 - 包含所有依赖，无需安装
+// SSH 客户端工具 v261228.165720 - 包含所有依赖，无需安装
 // 基于 ssh2，支持 exec / shell / sftp / tunnel / keygen
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -21071,6 +21071,8 @@ var require_shell = __commonJS({
         const payload = {
           host: config.host,
           total: commands.length,
+          executed: results.length,
+          aborted: results.length < commands.length,
           results,
           hostKey: config.hostKey || null
         };
@@ -21748,7 +21750,7 @@ var require_cmd = __commonJS({
 });
 
 // run.js
-var SKILL_VERSION = true ? "261228.164643" : "0.0.1-dev";
+var SKILL_VERSION = true ? "261228.165720" : "0.0.1-dev";
 var fs = require("fs");
 var path = require("path");
 var { parseArgs } = require_parser();

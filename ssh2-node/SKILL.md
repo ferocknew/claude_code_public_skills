@@ -6,7 +6,7 @@ display_name_en: SSH Client
 description: 当用户要求"SSH 连接远程主机"、"远程执行命令"、"上传下载文件到服务器"、"SFTP 传输"、"建立 SSH 隧道"、"端口转发"、"跳板机访问内网数据库"、"生成 SSH 密钥"时使用此 skill。基于 ssh2 实现，零依赖打包（node skill.js 直接可用，无需 npm install）。
 description_zh: 零依赖 SSH/SFTP 客户端，支持远程执行命令、多命令会话、文件上传下载、目录管理、本地端口转发与密钥生成，主机密钥可通过指纹或 known_hosts 校验。
 description_en: Zero-dependency SSH/SFTP client supporting remote command execution, multi-command sessions, recursive upload/download, directory management, local port forwarding, and key generation.
-skill_version: 261228.164643
+skill_version: 261228.165720
 ---
 
 # SSH 客户端工具（ssh2-node）
@@ -126,6 +126,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 -
 - `truncated`：任一路输出超过 `--max-buffer` 被截断时为 `true`（不中断命令）。
 - `signal`：命令被信号终止时为信号名，否则 `null`。
 - `hostKey`：本次连接使用的主机密钥，含义见「主机密钥校验」。
+- `shell` 顶层含 `total`（声明命令总数）、`executed`（实际执行条数）、`aborted`（遇错提前中止时为 `true`，中止命令即 `results` 末项）、`results` 与 `hostKey`。
 - `sftp put` 另含 `skipped` 数组，`sftp` 全部子命令输出 `hostKey`、`tunnel` 输出同样带 `hostKey`。
 
 **退出码**：远程命令返回非零时沿用该退出码（`0` 成功）；参数错误为 `2`；连接/认证等失败为 `1`；隧道连接断开为 `1`。

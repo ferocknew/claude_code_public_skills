@@ -72,6 +72,8 @@ async function cmdShell(args, options) {
     const payload = {
       host: config.host,
       total: commands.length,
+      executed: results.length,
+      aborted: results.length < commands.length,
       results,
       hostKey: config.hostKey || null,
     };

@@ -111,7 +111,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 \
 
 - 成功：JSON 到 stdout；失败：`{"error": "...", "message": "...", "hint": "..."}` 到 stderr
 - `exec` 输出含 `command`、`host`、`stdout`、`stderr`、`code`、`signal`、`truncated`、`hostKey`
-- `shell` 输出含 `host`、`total`、`results[]`、`hostKey`；`sftp put` 另含 `skipped[]`
+- `shell` 输出含 `host`、`total`（声明条数）、`executed`（实际执行条数）、`aborted`（遇错提前中止时为 `true`）、`results[]`、`hostKey`；`sftp put` 另含 `skipped[]`
 - 退出码：远程命令非零时沿用该退出码；参数错误为 2；连接/认证等失败为 1；隧道连接断开为 1
 
 ```bash
