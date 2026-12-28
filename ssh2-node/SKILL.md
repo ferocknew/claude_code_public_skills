@@ -6,7 +6,7 @@ display_name_en: SSH Client
 description: 当用户要求"SSH 连接远程主机"、"远程执行命令"、"上传下载文件到服务器"、"SFTP 传输"、"建立 SSH 隧道"、"端口转发"、"跳板机访问内网数据库"、"生成 SSH 密钥"时使用此 skill。基于 ssh2 实现，零依赖打包（node skill.js 直接可用，无需 npm install）。
 description_zh: 零依赖 SSH/SFTP 客户端，支持远程执行命令、多命令会话、文件上传下载、目录管理、本地端口转发与密钥生成，主机密钥可通过指纹或 known_hosts 校验。
 description_en: Zero-dependency SSH/SFTP client supporting remote command execution, multi-command sessions, recursive upload/download, directory management, local port forwarding, and key generation.
-skill_version: 261228.143248
+skill_version: 261228.164643
 ---
 
 # SSH 客户端工具（ssh2-node）

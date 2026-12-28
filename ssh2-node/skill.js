@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SSH 客户端工具 v261228.143248 - 包含所有依赖，无需安装
+// SSH 客户端工具 v261228.164643 - 包含所有依赖，无需安装
 // 基于 ssh2，支持 exec / shell / sftp / tunnel / keygen
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -118,7 +118,21 @@ var require_errors = __commonJS({
       }
       return null;
     }
-    module2.exports = { handleError: handleError2, buildHint };
+    function buildForwardHint(err) {
+      const reason = err && typeof err === "object" ? err.reason : void 0;
+      const message = err instanceof Error ? err.message : String(err || "");
+      if (reason === 1 || /administratively prohibited|forbidden by server settings/i.test(message)) {
+        return "\u670D\u52A1\u7AEF\u62D2\u7EDD\u7AEF\u53E3\u8F6C\u53D1\uFF1A\u8BF7\u786E\u8BA4 sshd \u5141\u8BB8 TCP \u8F6C\u53D1\uFF08sshd -T | grep -i allowtcpforwarding\uFF09";
+      }
+      if (reason === 2 || /connect failed|connection refused/i.test(message)) {
+        return "\u8FDC\u7AEF\u65E0\u6CD5\u8FDE\u63A5\u5230\u76EE\u6807\u5730\u5740\u6216\u7AEF\u53E3\uFF1A\u8BF7\u786E\u8BA4 --remote-host \u4E0E --remote-port\uFF08\u4ECE SSH \u670D\u52A1\u5668\u89C6\u89D2\uFF09\u53EF\u8FBE\u4E14\u670D\u52A1\u5DF2\u542F\u52A8";
+      }
+      if (reason === 4) {
+        return "\u670D\u52A1\u7AEF\u901A\u9053\u8D44\u6E90\u4E0D\u8DB3\uFF1A\u8BF7\u7A0D\u540E\u91CD\u8BD5\u6216\u51CF\u5C11\u5E76\u53D1\u8FDE\u63A5";
+      }
+      return null;
+    }
+    module2.exports = { handleError: handleError2, buildHint, buildForwardHint };
   }
 });
 
@@ -21448,7 +21462,7 @@ var require_tunnel = __commonJS({
     var { spawn } = require("child_process");
     var { connect } = require_ssh();
     var { resolveSshConfig, validateSshConfig } = require_env();
-    var { handleError: handleError2 } = require_errors();
+    var { handleError: handleError2, buildForwardHint } = require_errors();
     function parsePort(raw, label = "--local") {
       if (raw === void 0) return { value: void 0 };
       const s = String(raw);
@@ -21512,6 +21526,12 @@ var require_tunnel = __commonJS({
           remotePort,
           (err, stream) => {
             if (err) {
+              const message = err instanceof Error ? err.message : String(err);
+              const payload = { error: "\u7AEF\u53E3\u8F6C\u53D1\u5931\u8D25", message };
+              if (err && typeof err.reason === "number") payload.reason = err.reason;
+              const hint = buildForwardHint(err);
+              if (hint) payload.hint = hint;
+              process.stderr.write(JSON.stringify(payload) + "\n");
               socket.destroy();
               return;
             }
@@ -21728,7 +21748,7 @@ var require_cmd = __commonJS({
 });
 
 // run.js
-var SKILL_VERSION = true ? "261228.143248" : "0.0.1-dev";
+var SKILL_VERSION = true ? "261228.164643" : "0.0.1-dev";
 var fs = require("fs");
 var path = require("path");
 var { parseArgs } = require_parser();

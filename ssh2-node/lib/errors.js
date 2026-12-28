@@ -63,4 +63,24 @@ function buildHint(message) {
   return null;
 }
 
-module.exports = { handleError, buildHint };
+/**
+ * 根据 forwardOut（direct-tcpip）失败原因生成排查提示
+ * @param {Error|Object} err
+ * @returns {string|null}
+ */
+function buildForwardHint(err) {
+  const reason = err && typeof err === "object" ? err.reason : undefined;
+  const message = err instanceof Error ? err.message : String(err || "");
+  if (reason === 1 || /administratively prohibited|forbidden by server settings/i.test(message)) {
+    return "服务端拒绝端口转发：请确认 sshd 允许 TCP 转发（sshd -T | grep -i allowtcpforwarding）";
+  }
+  if (reason === 2 || /connect failed|connection refused/i.test(message)) {
+    return "远端无法连接到目标地址或端口：请确认 --remote-host 与 --remote-port（从 SSH 服务器视角）可达且服务已启动";
+  }
+  if (reason === 4) {
+    return "服务端通道资源不足：请稍后重试或减少并发连接";
+  }
+  return null;
+}
+
+module.exports = { handleError, buildHint, buildForwardHint };

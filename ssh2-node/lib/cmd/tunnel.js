@@ -16,7 +16,7 @@ const net = require("net");
 const { spawn } = require("child_process");
 const { connect } = require("../ssh");
 const { resolveSshConfig, validateSshConfig } = require("../env");
-const { handleError } = require("../errors");
+const { handleError, buildForwardHint } = require("../errors");
 
 /**
  * 解析端口参数：未传返回 { value: undefined }，必须是 1-65535 的纯数字整数
@@ -100,6 +100,12 @@ async function cmdTunnel(args, options) {
       remotePort,
       (err, stream) => {
         if (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const payload = { error: "端口转发失败", message };
+          if (err && typeof err.reason === "number") payload.reason = err.reason;
+          const hint = buildForwardHint(err);
+          if (hint) payload.hint = hint;
+          process.stderr.write(JSON.stringify(payload) + "\n");
           socket.destroy();
           return;
         }
