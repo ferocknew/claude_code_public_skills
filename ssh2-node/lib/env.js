@@ -7,7 +7,7 @@
  * 也支持从环境变量读取默认值：
  *   SSH_HOST、SSH_USER、SSH_USERNAME、SSH_PORT、SSH_PASSWORD、SSH_KEY、
  *   SSH_PASSPHRASE、SSH_TIMEOUT、SSH_KEEPALIVE、SSH_FINGERPRINT、
- *   SSH_INSECURE、SSH_TRY_KEYBOARD、SSH_KNOWN_HOSTS
+ *   SSH_INSECURE、SSH_TRY_KEYBOARD、SSH_KNOWN_HOSTS、SSH_HOSTKEY_QUIET
  *
  * 优先级：CLI（--ssh / 通用选项）> 已有环境变量 > .env > 默认值。
  */
@@ -31,10 +31,11 @@ const KNOWN_KEYS = new Set([
   "fingerprint",
   "trykeyboardinteractive",
   "insecure",
+  "quiet",
 ]);
 
 // 可无值出现的布尔键（裸写即视为 true）
-const BARE_BOOL_KEYS = new Set(["insecure", "trykeyboardinteractive"]);
+const BARE_BOOL_KEYS = new Set(["insecure", "trykeyboardinteractive", "quiet"]);
 
 // 主机密钥指纹格式：SHA256:<base64>（前缀大小写不敏感，允许 base64 末尾 = 填充）
 const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]+={0,2}$/i;
@@ -165,6 +166,12 @@ function resolveSshConfig(options = {}) {
   );
   const knownHostsPath =
     process.env.SSH_KNOWN_HOSTS || path.join(os.homedir(), ".ssh", "known_hosts");
+  // 主机密钥提示类告警的静默开关：--quiet > --ssh quiet > SSH_HOSTKEY_QUIET，默认关闭
+  const quiet = resolveBoolOption(
+    options.quiet,
+    fromArg.quiet,
+    String(process.env.SSH_HOSTKEY_QUIET || "").trim() === "1"
+  );
 
   const tryKeyboard = resolveBoolOption(
     options["try-keyboard-interactive"],
@@ -187,7 +194,7 @@ function resolveSshConfig(options = {}) {
 
   config.keepaliveInterval = keepaliveInterval;
   config.keepaliveCountMax = 3;
-  config._hostKey = { fingerprint, insecure, knownHostsPath };
+  config._hostKey = { fingerprint, insecure, knownHostsPath, quiet };
 
   return config;
 }

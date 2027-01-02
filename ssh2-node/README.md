@@ -59,6 +59,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 \
 | `fingerprint` | 强制校验主机密钥指纹，格式 `SHA256:<base64>` |
 | `trykeyboardinteractive` | 启用 keyboard-interactive 认证应答 |
 | `insecure` | 跳过主机密钥校验 |
+| `quiet` | 抑制主机密钥提示类告警（建议改用 known_hosts 录入） |
 
 ```bash
 # 密码认证
@@ -73,16 +74,22 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 \
 
 逗号切分：只有逗号后紧跟已知键名加 `:`（或恰为 `insecure` / `trykeyboardinteractive`）时才作为分隔符，因此密码可以含逗号；私钥路径支持 `~`、`~/` 展开。
 
-`--ssh` 的默认值也可由环境变量提供（优先级：CLI > 已有环境变量 > `.env` > 默认值）：`SSH_HOST`、`SSH_USER`、`SSH_USERNAME`、`SSH_PORT`、`SSH_PASSWORD`、`SSH_KEY`、`SSH_PASSPHRASE`、`SSH_TIMEOUT`、`SSH_KEEPALIVE`、`SSH_FINGERPRINT`、`SSH_INSECURE`（设为 `1`）、`SSH_TRY_KEYBOARD`（设为 `1`）、`SSH_KNOWN_HOSTS`。默认读取入口同目录的 `.env`，可用 `--dotenv-file <路径>` 指定其他文件，模板见 `.env.example`。`--no-dotenv` 可完全禁用 `.env`，且优先于 `--dotenv-file`；`--dotenv-file` 指定的文件不存在时以退出码 2 结束。
+`--ssh` 的默认值也可由环境变量提供（优先级：CLI > 已有环境变量 > `.env` > 默认值）：`SSH_HOST`、`SSH_USER`、`SSH_USERNAME`、`SSH_PORT`、`SSH_PASSWORD`、`SSH_KEY`、`SSH_PASSPHRASE`、`SSH_TIMEOUT`、`SSH_KEEPALIVE`、`SSH_FINGERPRINT`、`SSH_INSECURE`（设为 `1`）、`SSH_TRY_KEYBOARD`（设为 `1`）、`SSH_KNOWN_HOSTS`、`SSH_HOSTKEY_QUIET`（设为 `1`）。默认读取入口同目录的 `.env`，可用 `--dotenv-file <路径>` 指定其他文件，模板见 `.env.example`。`--no-dotenv` 可完全禁用 `.env`，且优先于 `--dotenv-file`；`--dotenv-file` 指定的文件不存在时以退出码 2 结束。
 
 ## 主机密钥校验
 
-默认只核对本机 `~/.ssh/known_hosts`（`SSH_KNOWN_HOSTS` 可指定路径，支持 `~` 展开）中**已有记录**，不写入、不修改任何文件：
+默认只核对本机 `~/.ssh/known_hosts`（`SSH_KNOWN_HOSTS` 可指定路径，支持 `~` 展开）中**已有记录**，不写入、不修改任何文件。
+
+**首选做法：把主机密钥录入 known_hosts**，既消除每次连接的告警，又能真正防范中间人攻击。核对指纹无误后执行 `ssh-keyscan 192.0.2.10 >> ~/.ssh/known_hosts`；也可改用固定指纹 `--ssh fingerprint:SHA256:<base64>` 强制比对。
+
+行为说明：
 
 - 无记录的主机照常连接，但在 stderr 输出一行告警：`{"warning":"主机密钥未记录在 known_hosts",...}`。
 - 记录存在但公钥类型不同，同样照常连接并告警。
-- 要强制校验，用 `--ssh fingerprint:SHA256:<base64>`（或 `SSH_FINGERPRINT`）；指纹不一致会拒绝连接。
+- 指纹不一致会拒绝连接。
 - `--ssh insecure` / `--insecure` / `SSH_INSECURE=1` 显式跳过校验。
+
+若暂时不想维护 known_hosts，可用静默开关抑制上述两类提示类告警，减少噪音与不必要的 token 消耗：`--ssh quiet`、`--quiet`（顶层标志）或 `SSH_HOSTKEY_QUIET=1`；优先级 `--quiet` > `--ssh quiet` > 环境变量，默认关闭。quiet 只抑制提示类告警，**不影响指纹校验失败**（仍会拒绝连接），成功输出中的 `hostKey` 字段照常保留；抑制会降低主机密钥变化的可见性，生产环境仍推荐写入 known_hosts。
 
 连接成功后输出带 `hostKey` 字段 `{ algorithm, fingerprint, trust }`，`trust` 取值为 `pinned`（指纹一致）、`known`（known_hosts 同类型记录一致）、`other-type`（仅有其他类型记录）、`unknown`（无记录）、`insecure`（跳过校验）。
 
@@ -92,6 +99,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 \
 |------|----------|------|
 | `--insecure` | 连接类 | 等同 `--ssh insecure` |
 | `--try-keyboard-interactive` / `--trykeyboardinteractive` | 连接类 | 开启 keyboard-interactive 应答 |
+| `--quiet` | 连接类 | 抑制主机密钥提示类告警（等同 `--ssh quiet`，建议改用 known_hosts 录入） |
 | `--cwd <目录>` | exec / shell | 执行前切换远程目录，cd 失败则后续命令不执行 |
 | `--pty` | exec / shell | 分配伪终端 |
 | `--timeout <毫秒>` | exec / shell | 单条命令执行超时 |

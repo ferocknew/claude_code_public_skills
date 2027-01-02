@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SSH 客户端工具 v261228.165720 - 包含所有依赖，无需安装
+// SSH 客户端工具 v270102.113803 - 包含所有依赖，无需安装
 // 基于 ssh2，支持 exec / shell / sftp / tunnel / keygen
 
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -22,6 +22,7 @@ var require_parser = __commonJS({
       "try-keyboard-interactive",
       "trykeyboardinteractive",
       "insecure",
+      "quiet",
       "stdin",
       "no-dotenv"
     ]);
@@ -155,9 +156,10 @@ var require_env = __commonJS({
       "keepalive",
       "fingerprint",
       "trykeyboardinteractive",
-      "insecure"
+      "insecure",
+      "quiet"
     ]);
-    var BARE_BOOL_KEYS = /* @__PURE__ */ new Set(["insecure", "trykeyboardinteractive"]);
+    var BARE_BOOL_KEYS = /* @__PURE__ */ new Set(["insecure", "trykeyboardinteractive", "quiet"]);
     var FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]+={0,2}$/i;
     function isSeparator(rest) {
       const afterLead = rest.trimStart().toLowerCase();
@@ -238,6 +240,11 @@ var require_env = __commonJS({
         String(process.env.SSH_INSECURE || "").trim() === "1"
       );
       const knownHostsPath = process.env.SSH_KNOWN_HOSTS || path2.join(os.homedir(), ".ssh", "known_hosts");
+      const quiet = resolveBoolOption(
+        options.quiet,
+        fromArg.quiet,
+        String(process.env.SSH_HOSTKEY_QUIET || "").trim() === "1"
+      );
       const tryKeyboard = resolveBoolOption(
         options["try-keyboard-interactive"],
         options.trykeyboardinteractive,
@@ -256,7 +263,7 @@ var require_env = __commonJS({
       if (tryKeyboard) config.tryKeyboard = true;
       config.keepaliveInterval = keepaliveInterval;
       config.keepaliveCountMax = 3;
-      config._hostKey = { fingerprint, insecure, knownHostsPath };
+      config._hostKey = { fingerprint, insecure, knownHostsPath, quiet };
       return config;
     }
     function isIntInRange(value, min, max) {
@@ -20658,10 +20665,29 @@ var require_ssh = __commonJS({
       };
       delete out._hostKey;
       Object.defineProperty(out, HOSTKEY_VERIFIER, {
-        value: { verifier, wasRejected: () => rejected },
+        value: { verifier, wasRejected: () => rejected, quiet: hostKey.quiet === true },
         enumerable: false
       });
       return out;
+    }
+    function hostKeyWarning(res, host) {
+      if (res.trust === "other-type" || res.trust === "unknown") {
+        return {
+          warning: "\u4E3B\u673A\u5BC6\u94A5\u672A\u8BB0\u5F55\u5728 known_hosts",
+          host,
+          algorithm: res.algorithm,
+          fingerprint: res.fingerprint
+        };
+      }
+      if (res.trust === "insecure") {
+        return {
+          warning: "\u5DF2\u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C\uFF08--insecure\uFF09",
+          host,
+          algorithm: res.algorithm,
+          fingerprint: res.fingerprint
+        };
+      }
+      return null;
     }
     function connect(config) {
       return new Promise((resolve, reject) => {
@@ -20703,24 +20729,9 @@ var require_ssh = __commonJS({
             fingerprint: res.fingerprint,
             trust: res.trust
           };
-          if (res.trust === "other-type" || res.trust === "unknown") {
-            process.stderr.write(
-              JSON.stringify({
-                warning: "\u4E3B\u673A\u5BC6\u94A5\u672A\u8BB0\u5F55\u5728 known_hosts",
-                host: connConfig.host,
-                algorithm: res.algorithm,
-                fingerprint: res.fingerprint
-              }) + "\n"
-            );
-          } else if (res.trust === "insecure") {
-            process.stderr.write(
-              JSON.stringify({
-                warning: "\u5DF2\u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C\uFF08--insecure\uFF09",
-                host: connConfig.host,
-                algorithm: res.algorithm,
-                fingerprint: res.fingerprint
-              }) + "\n"
-            );
+          const warning = hostKeyWarning(res, connConfig.host);
+          if (warning && !meta.quiet) {
+            process.stderr.write(JSON.stringify(warning) + "\n");
           }
           settleResolve(conn);
         });
@@ -20919,7 +20930,8 @@ ${command}`;
       sftp,
       shellQuote,
       materializeConfig,
-      expandHomePath
+      expandHomePath,
+      hostKeyWarning
     };
   }
 });
@@ -21750,7 +21762,7 @@ var require_cmd = __commonJS({
 });
 
 // run.js
-var SKILL_VERSION = true ? "261228.165720" : "0.0.1-dev";
+var SKILL_VERSION = true ? "270102.113803" : "0.0.1-dev";
 var fs = require("fs");
 var path = require("path");
 var { parseArgs } = require_parser();
@@ -21794,12 +21806,14 @@ SSH \u8FDE\u63A5\u53C2\u6570\uFF08--ssh\uFF0C\u9017\u53F7\u5206\u9694\uFF0C\u952
   fingerprint:<SHA256:...>     \u5F3A\u5236\u6821\u9A8C\u4E3B\u673A\u5BC6\u94A5\u6307\u7EB9
   trykeyboardinteractive       \u542F\u7528 keyboard-interactive \u8BA4\u8BC1\uFF08\u53EF\u5199 :1 / :true\uFF09
   insecure                     \u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C
+  quiet                        \u6291\u5236\u4E3B\u673A\u5BC6\u94A5\u63D0\u793A\u7C7B\u544A\u8B66\uFF08\u53EF\u5199 :1 / :true\uFF1B\u5EFA\u8BAE\u6539\u7528 known_hosts \u5F55\u5165\uFF09
 
 \u901A\u7528\u9009\u9879:
   --ssh <\u8FDE\u63A5\u4E32>               \u8FDE\u63A5\u53C2\u6570\uFF0C\u89C1\u4E0A
   --insecure                   \u7B49\u540C\u4E8E --ssh insecure
   --try-keyboard-interactive   \u5F00\u542F keyboard-interactive \u5E94\u7B54
   --trykeyboardinteractive     \u540C\u4E0A\uFF08\u65E0\u8FDE\u5B57\u7B26\u5199\u6CD5\uFF09
+  --quiet                      \u6291\u5236\u4E3B\u673A\u5BC6\u94A5\u63D0\u793A\u7C7B\u544A\u8B66\uFF08\u7B49\u540C --ssh quiet\uFF0C\u5EFA\u8BAE\u6539\u7528 known_hosts \u5F55\u5165\uFF09
   --cwd <\u76EE\u5F55>                 \u6267\u884C\u524D\u5207\u6362\u5230\u8BE5\u8FDC\u7A0B\u76EE\u5F55\uFF08exec/shell\uFF09
   --pty                        \u5206\u914D\u4F2A\u7EC8\u7AEF\uFF08screen/tmux/sudo \u7B49\u9700\u8981\uFF09
   --timeout <\u6BEB\u79D2>             \u547D\u4EE4\u6267\u884C\u8D85\u65F6
@@ -21825,6 +21839,7 @@ SSH \u8FDE\u63A5\u53C2\u6570\uFF08--ssh\uFF0C\u9017\u53F7\u5206\u9694\uFF0C\u952
   SSH_INSECURE      \u8BBE\u4E3A 1 \u8DF3\u8FC7\u4E3B\u673A\u5BC6\u94A5\u6821\u9A8C
   SSH_TRY_KEYBOARD  \u8BBE\u4E3A 1 \u5F00\u542F keyboard-interactive \u5E94\u7B54
   SSH_KNOWN_HOSTS   known_hosts \u8DEF\u5F84\uFF08\u9ED8\u8BA4 ~/.ssh/known_hosts\uFF09
+  SSH_HOSTKEY_QUIET \u8BBE\u4E3A 1 \u6291\u5236\u4E3B\u673A\u5BC6\u94A5\u63D0\u793A\u7C7B\u544A\u8B66\uFF08\u51CF\u5C11\u566A\u97F3\u4E0E token \u6D88\u8017\uFF09
 
 .env \u6587\u4EF6:
   \u9ED8\u8BA4\u8BFB\u53D6\u4E0E\u5165\u53E3\u540C\u76EE\u5F55\u7684 .env\uFF08\u6253\u5305\u540E\u5373 skill.js \u6240\u5728\u76EE\u5F55\uFF09\uFF1B

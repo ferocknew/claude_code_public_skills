@@ -6,7 +6,7 @@ display_name_en: SSH Client
 description: 当用户要求"SSH 连接远程主机"、"远程执行命令"、"上传下载文件到服务器"、"SFTP 传输"、"建立 SSH 隧道"、"端口转发"、"跳板机访问内网数据库"、"生成 SSH 密钥"时使用此 skill。基于 ssh2 实现，零依赖打包（node skill.js 直接可用，无需 npm install）。
 description_zh: 零依赖 SSH/SFTP 客户端，支持远程执行命令、多命令会话、文件上传下载、目录管理、本地端口转发与密钥生成，主机密钥可通过指纹或 known_hosts 校验。
 description_en: Zero-dependency SSH/SFTP client supporting remote command execution, multi-command sessions, recursive upload/download, directory management, local port forwarding, and key generation.
-skill_version: 261228.165720
+skill_version: 270102.113803
 ---
 
 # SSH 客户端工具（ssh2-node）
@@ -60,8 +60,9 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 -
 | `fingerprint` | 强制校验主机密钥指纹，格式 `SHA256:<base64>` | 否 |
 | `trykeyboardinteractive` | 启用 keyboard-interactive 认证（可裸写或 `:1` / `:true`） | 否 |
 | `insecure` | 跳过主机密钥校验（可裸写或 `:1` / `:true`） | 否 |
+| `quiet` | 抑制主机密钥提示类告警（可裸写或 `:1` / `:true`；建议改用 known_hosts 录入） | 否 |
 
-逗号切分规则：仅当逗号后（跳过前导空白）紧随已知键名加 `:`，或剩余文本恰为裸写 `insecure` / `trykeyboardinteractive` 时，该逗号才是字段分隔符；否则它属于前一个值——因此密码可以包含逗号，但形如「逗号 host:x」的片段会被切分。私钥路径支持 `~`、`~/` 展开，不支持 `~用户名` 形式。
+逗号切分规则：仅当逗号后（跳过前导空白）紧随已知键名加 `:`，或剩余文本恰为裸写 `insecure` / `trykeyboardinteractive` / `quiet` 时，该逗号才是字段分隔符；否则它属于前一个值——因此密码可以包含逗号，但形如「逗号 host:x」的片段会被切分。私钥路径支持 `~`、`~/` 展开，不支持 `~用户名` 形式。
 
 ```bash
 # 密码认证
@@ -84,13 +85,41 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 -
 
 ## 主机密钥校验
 
-默认只核对本机 `~/.ssh/known_hosts`（可用 `SSH_KNOWN_HOSTS` 指定路径，支持 `~` 展开）的**已有记录**，不会写入或修改任何文件：
+默认只核对本机 `~/.ssh/known_hosts`（可用 `SSH_KNOWN_HOSTS` 指定路径，支持 `~` 展开）的**已有记录**，不会写入或修改任何文件。
+
+**首选做法：把主机密钥录入 known_hosts**，既消除每次连接的告警，又能真正防范中间人攻击。核对指纹无误后执行：
+
+```bash
+ssh-keyscan 192.0.2.10 >> ~/.ssh/known_hosts
+```
+
+也可以改用固定指纹，每次连接强制比对：
+
+```bash
+--ssh host:192.0.2.10,user:xxx,key:~/.ssh/id_ed25519,fingerprint:SHA256:xxxxx
+```
+
+行为说明：
 
 - 无记录的主机照常连接，但在 stderr 输出一行告警：`{"warning":"主机密钥未记录在 known_hosts","host":"...","algorithm":"...","fingerprint":"..."}`。
 - 主机在 known_hosts 有记录、但没有本次协商的公钥类型时同样照常连接，并输出相同告警。
-- 要强制校验指纹，用 `--ssh fingerprint:SHA256:<base64>`（或 `SSH_FINGERPRINT`）；指纹不一致会拒绝连接，报 `主机密钥校验失败: ...`。
+- 指纹不一致会拒绝连接，报 `主机密钥校验失败: ...`。
 - `--ssh insecure` / `--insecure` / `SSH_INSECURE=1` 显式跳过校验，并在 stderr 输出 `{"warning":"已跳过主机密钥校验（--insecure）",...}`。
 - `fingerprint` 与 `insecure` 同时给出时以 `fingerprint` 为准。
+
+### 抑制告警（quiet）
+
+主机密钥告警只是提示，但会污染输出、消耗不必要的 LLM token。若暂时不想维护 known_hosts，可用静默开关抑制上述两类提示类告警（`主机密钥未记录在 known_hosts` 与 `已跳过主机密钥校验（--insecure）`）：
+
+```bash
+node skill.js exec "uname -a" --quiet --ssh host:192.0.2.10,user:xxx,password:xxx
+node skill.js exec "uname -a" --ssh host:192.0.2.10,user:xxx,password:xxx,quiet
+SSH_HOSTKEY_QUIET=1 node skill.js exec "uname -a" --ssh host:192.0.2.10,user:xxx,password:xxx
+```
+
+- 优先级：`--quiet` > `--ssh quiet` > 环境变量 `SSH_HOSTKEY_QUIET=1`；默认关闭。
+- quiet 只抑制提示类告警，**不影响指纹校验失败**（仍会拒绝连接），成功输出中的 `hostKey` 字段也照常保留。
+- 抑制会降低主机密钥变化的可见性，生产环境仍推荐把主机密钥写入 known_hosts。
 
 连接成功后每条输出都带 `hostKey` 字段：`{ algorithm, fingerprint, trust }`，`trust` 取值：
 
@@ -139,6 +168,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 -
 | `--insecure` | 全部（keygen 除外） | 等同 `--ssh insecure`，跳过主机密钥校验 |
 | `--try-keyboard-interactive` | 全部（keygen 除外） | 开启 keyboard-interactive 应答 |
 | `--trykeyboardinteractive` | 全部（keygen 除外） | 同上（无连字符写法） |
+| `--quiet` | 全部（keygen 除外） | 抑制主机密钥提示类告警（等同 `--ssh quiet`，建议改用 known_hosts 录入） |
 | `--cwd <目录>` | exec / shell | 执行前切换到该远程目录；cd 失败则后续命令不执行 |
 | `--pty` | exec / shell | 分配伪终端（screen/tmux/sudo 等需要） |
 | `--timeout <毫秒>` | exec / shell | 单条命令执行超时 |
@@ -183,6 +213,7 @@ node skill.js tunnel --local 13306 --remote-host 192.0.2.10 --remote-port 3306 -
 | `SSH_INSECURE` | 设为 `1` 跳过主机密钥校验 | 关闭 |
 | `SSH_TRY_KEYBOARD` | 设为 `1` 开启 keyboard-interactive 应答 | 关闭 |
 | `SSH_KNOWN_HOSTS` | known_hosts 路径 | `~/.ssh/known_hosts` |
+| `SSH_HOSTKEY_QUIET` | 设为 `1` 抑制主机密钥提示类告警（减少噪音与 token 消耗） | 关闭 |
 
 `.env` 默认读取入口同目录（打包后即 `skill.js` 所在目录），`--dotenv-file <路径>` 可指定其他文件；已存在的环境变量不会被覆盖。模板见同目录 `.env.example`。`--no-dotenv` 可完全禁用 `.env`，且优先于 `--dotenv-file`；`--dotenv-file` 指定的文件不存在时以退出码 2 结束。
 
@@ -299,7 +330,7 @@ node skill.js exec 'cat > /path/to/remote.bin' --stdin --ssh host:192.0.2.10,use
 按顺序排查：1) 用户名/密码是否正确；2) 私钥是否加密——加密私钥必须传 `passphrase`；3) 部分服务器只允许 keyboard-interactive，加 `--ssh trykeyboardinteractive`、`--try-keyboard-interactive`，或设 `SSH_TRY_KEYBOARD=1`。
 
 **Q: 连接时 stderr 出现「主机密钥未记录在 known_hosts」告警？**
-这是正常提示：本工具只核对已有记录、不写文件。确认主机可信后可忽略，或先维护 known_hosts；要强制校验用 `--ssh fingerprint:SHA256:<base64>`。指纹不一致会直接拒绝连接。
+这是正常提示：本工具只核对已有记录、不写文件。首选把主机密钥录入 known_hosts（`ssh-keyscan 192.0.2.10 >> ~/.ssh/known_hosts`）或固定指纹 `--ssh fingerprint:SHA256:<base64>`，既消除告警又能防范中间人攻击；若只是不想被告警污染输出、消耗 token，可加 `--ssh quiet` / `--quiet` 或设 `SSH_HOSTKEY_QUIET=1` 抑制（会降低可见性）。指纹不一致会直接拒绝连接。
 
 **Q: `sudo` 命令卡住或报 "no tty present"？**
 加 `--pty`。

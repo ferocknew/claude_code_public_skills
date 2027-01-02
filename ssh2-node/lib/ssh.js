@@ -72,10 +72,37 @@ function materializeConfig(config) {
   };
   delete out._hostKey;
   Object.defineProperty(out, HOSTKEY_VERIFIER, {
-    value: { verifier, wasRejected: () => rejected },
+    value: { verifier, wasRejected: () => rejected, quiet: hostKey.quiet === true },
     enumerable: false,
   });
   return out;
+}
+
+/**
+ * 拼接主机密钥「提示类」告警对象：仅在 trust 为 unknown / other-type / insecure 时返回，
+ * 其余（known / pinned）返回 null。是否写 stderr 由调用方按 quiet 开关决定。
+ * @param {{trust: string|null, algorithm: string|null, fingerprint: string|null}} res 校验结果
+ * @param {string} host 主机地址
+ * @returns {Object|null}
+ */
+function hostKeyWarning(res, host) {
+  if (res.trust === "other-type" || res.trust === "unknown") {
+    return {
+      warning: "主机密钥未记录在 known_hosts",
+      host,
+      algorithm: res.algorithm,
+      fingerprint: res.fingerprint,
+    };
+  }
+  if (res.trust === "insecure") {
+    return {
+      warning: "已跳过主机密钥校验（--insecure）",
+      host,
+      algorithm: res.algorithm,
+      fingerprint: res.fingerprint,
+    };
+  }
+  return null;
 }
 
 /**
@@ -129,24 +156,10 @@ function connect(config) {
         fingerprint: res.fingerprint,
         trust: res.trust,
       };
-      if (res.trust === "other-type" || res.trust === "unknown") {
-        process.stderr.write(
-          JSON.stringify({
-            warning: "主机密钥未记录在 known_hosts",
-            host: connConfig.host,
-            algorithm: res.algorithm,
-            fingerprint: res.fingerprint,
-          }) + "\n"
-        );
-      } else if (res.trust === "insecure") {
-        process.stderr.write(
-          JSON.stringify({
-            warning: "已跳过主机密钥校验（--insecure）",
-            host: connConfig.host,
-            algorithm: res.algorithm,
-            fingerprint: res.fingerprint,
-          }) + "\n"
-        );
+      // 主机密钥提示类告警；quiet 开启时抑制，减少噪音与不必要的 token 消耗
+      const warning = hostKeyWarning(res, connConfig.host);
+      if (warning && !meta.quiet) {
+        process.stderr.write(JSON.stringify(warning) + "\n");
       }
       settleResolve(conn);
     });
@@ -408,4 +421,5 @@ module.exports = {
   shellQuote,
   materializeConfig,
   expandHomePath,
+  hostKeyWarning,
 };

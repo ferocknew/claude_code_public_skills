@@ -23,6 +23,7 @@ const BOOLEAN_FLAGS = new Set([
   "try-keyboard-interactive",
   "trykeyboardinteractive",
   "insecure",
+  "quiet",
   "stdin",
   "no-dotenv",
 ]);

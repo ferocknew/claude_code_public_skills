@@ -65,12 +65,14 @@ SSH 连接参数（--ssh，逗号分隔，键名大小写不敏感，所有命�
   fingerprint:<SHA256:...>     强制校验主机密钥指纹
   trykeyboardinteractive       启用 keyboard-interactive 认证（可写 :1 / :true）
   insecure                     跳过主机密钥校验
+  quiet                        抑制主机密钥提示类告警（可写 :1 / :true；建议改用 known_hosts 录入）
 
 通用选项:
   --ssh <连接串>               连接参数，见上
   --insecure                   等同于 --ssh insecure
   --try-keyboard-interactive   开启 keyboard-interactive 应答
   --trykeyboardinteractive     同上（无连字符写法）
+  --quiet                      抑制主机密钥提示类告警（等同 --ssh quiet，建议改用 known_hosts 录入）
   --cwd <目录>                 执行前切换到该远程目录（exec/shell）
   --pty                        分配伪终端（screen/tmux/sudo 等需要）
   --timeout <毫秒>             命令执行超时
@@ -96,6 +98,7 @@ SSH 连接参数（--ssh，逗号分隔，键名大小写不敏感，所有命�
   SSH_INSECURE      设为 1 跳过主机密钥校验
   SSH_TRY_KEYBOARD  设为 1 开启 keyboard-interactive 应答
   SSH_KNOWN_HOSTS   known_hosts 路径（默认 ~/.ssh/known_hosts）
+  SSH_HOSTKEY_QUIET 设为 1 抑制主机密钥提示类告警（减少噪音与 token 消耗）
 
 .env 文件:
   默认读取与入口同目录的 .env（打包后即 skill.js 所在目录）；
